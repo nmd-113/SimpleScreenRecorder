@@ -1,10 +1,8 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Timer = System.Windows.Forms.Timer;
 
 namespace SimpleScreenRecorder
 {
@@ -35,7 +33,7 @@ namespace SimpleScreenRecorder
 
         #region Fields
 
-        private readonly Dictionary<int, bool> _hotkeyCooldown = new Dictionary<int, bool>();
+        private long _lastStartHotkey = -Stopwatch.Frequency;
         private bool _startHotkeyRegistered;
         private bool _stopHotkeyRegistered;
         private bool _hotkeyWarningShown;
@@ -48,9 +46,12 @@ namespace SimpleScreenRecorder
         {
             base.OnHandleCreated(e);
 
-            if (IsInDesignMode())
-                return;
+            if (_runtimeInitialized)
+                InitializeRuntimeHandle();
+        }
 
+        private void InitializeRuntimeHandle()
+        {
             try
             {
                 int value = 2;
@@ -70,9 +71,6 @@ namespace SimpleScreenRecorder
             if (!_startHotkeyRegistered) Debug.WriteLine("Failed to register F9 hotkey.");
             if (!_stopHotkeyRegistered) Debug.WriteLine("Failed to register F10 hotkey.");
 
-            _hotkeyCooldown[HOTKEY_ID_START] = false;
-            _hotkeyCooldown[HOTKEY_ID_STOP] = false;
-
             if ((!_startHotkeyRegistered || !_stopHotkeyRegistered) && !_hotkeyWarningShown)
             {
                 _hotkeyWarningShown = true;
@@ -91,7 +89,7 @@ namespace SimpleScreenRecorder
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == WM_HOTKEY)
+            if (_runtimeInitialized && m.Msg == WM_HOTKEY)
             {
                 int id = m.WParam.ToInt32();
 
@@ -101,18 +99,13 @@ namespace SimpleScreenRecorder
                     return;
                 }
 
-                if (_hotkeyCooldown.ContainsKey(id) && _hotkeyCooldown[id])
-                    return;
-
-                _hotkeyCooldown[id] = true;
-
-                var timer = new Timer { Interval = 500, Enabled = true };
-                timer.Tick += (s, ev) =>
+                if (id == HOTKEY_ID_START)
                 {
-                    _hotkeyCooldown[id] = false;
-                    timer.Stop();
-                    timer.Dispose();
-                };
+                    long now = Stopwatch.GetTimestamp();
+                    if (now - _lastStartHotkey < Stopwatch.Frequency / 2)
+                        return;
+                    _lastStartHotkey = now;
+                }
 
                 _ = HandleHotkeyAsync(id);
                 return;
@@ -129,12 +122,9 @@ namespace SimpleScreenRecorder
                 {
                     await HandlePrimaryRecordingActionAsync(this, EventArgs.Empty);
                 }
-                else if (id == HOTKEY_ID_STOP)
+                else
                 {
-                    if (_recorder != null &&
-                        (_recorder.Status == ScreenRecorderLib.RecorderStatus.Recording
-                        || _recorder.Status == ScreenRecorderLib.RecorderStatus.Paused))
-                        await StopRecording(this, EventArgs.Empty);
+                    await StopRecording(this, EventArgs.Empty);
                 }
             }
             catch (Exception ex)
@@ -147,29 +137,19 @@ namespace SimpleScreenRecorder
 
         #region Cleanup
 
-        protected override void OnFormClosing(FormClosingEventArgs e)
+        private void CleanupRecordingForm()
         {
-            base.OnFormClosing(e);
-
-            // FormClosing handlers can cancel the close (for example, when the user
-            // chooses to keep an active recording). Keep app-wide resources alive
-            // until the form is actually allowed to close.
-            if (!e.Cancel)
+            if (IsHandleCreated)
             {
                 if (_startHotkeyRegistered)
-                {
                     UnregisterHotKey(Handle, HOTKEY_ID_START);
-                    _startHotkeyRegistered = false;
-                }
-
                 if (_stopHotkeyRegistered)
-                {
                     UnregisterHotKey(Handle, HOTKEY_ID_STOP);
-                    _stopHotkeyRegistered = false;
-                }
-
-                CleanupTrayRecordingIndicator();
             }
+
+            _startHotkeyRegistered = false;
+            _stopHotkeyRegistered = false;
+            CleanupTrayRecordingIndicator();
         }
 
         #endregion

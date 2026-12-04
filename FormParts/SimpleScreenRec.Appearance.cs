@@ -1,5 +1,3 @@
-using System;
-using System.Drawing;
 using System.Windows.Forms;
 
 namespace SimpleScreenRecorder
@@ -10,10 +8,9 @@ namespace SimpleScreenRecorder
         {
             EmbeddedFont.Apply(this);
 
-            Font menuFont = EmbeddedFont.Create(contextMenuStrip.Font.Size, contextMenuStrip.Font.Style);
-            contextMenuStrip.Font = menuFont;
+            contextMenuStrip.Font = EmbeddedFont.Resolve(contextMenuStrip.Font);
             foreach (ToolStripItem item in contextMenuStrip.Items)
-                item.Font = EmbeddedFont.Create(item.Font.Size, item.Font.Style);
+                item.Font = EmbeddedFont.Resolve(item.Font);
         }
     }
 }

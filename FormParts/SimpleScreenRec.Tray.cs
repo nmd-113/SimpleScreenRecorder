@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -14,6 +15,7 @@ namespace SimpleScreenRecorder
         private string _lastCompletedRecordingFolder;
         private string _lastCompletedRecordingFile;
         private bool _isCompletionBalloonActive;
+        private bool _hiddenToTray;
         private Timer _trayRecordingIndicatorTimer;
         private Icon _defaultTrayIcon;
         private Icon _recordingTrayIcon;
@@ -27,40 +29,78 @@ namespace SimpleScreenRecorder
 
         private void MinimizeApp()
         {
-            if (WindowState == FormWindowState.Minimized)
+            // Keep the native minimized window available to the taskbar.
+            WindowState = FormWindowState.Minimized;
+        }
+
+        private void HideToTray()
+        {
+            if (_hiddenToTray)
+                return;
+
+            _hiddenToTray = true;
+            UpdateTrayVisibility();
+            Hide();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            UpdateTrayVisibility();
+        }
+
+        private void UpdateTrayVisibility()
+        {
+            if (!_runtimeInitialized || notifyIcon == null || IsDisposed || Disposing)
+                return;
+
+            bool showTray = _hiddenToTray || WindowState == FormWindowState.Minimized;
+            if (notifyIcon.Visible == showTray)
+                return;
+
+            _isCompletionBalloonActive = false;
+            notifyIcon.Visible = showTray;
+            if (!showTray)
             {
-                notifyIcon.Visible = true;
-                _isCompletionBalloonActive = false;
+                _trayRecordingIndicatorTimer?.Stop();
+                UpdateSelectedAreaOverlay();
+                return;
+            }
 
-                if (_recorder != null && _recorder.Status == ScreenRecorderLib.RecorderStatus.Recording)
-                {
-                    StartTrayRecordingIndicator();
-                    return;
-                }
-
-                if (_recorder != null && _recorder.Status == ScreenRecorderLib.RecorderStatus.Paused)
-                {
-                    ShowPausedTrayIndicator();
-                    return;
-                }
-
+            HideSelectedAreaOverlay();
+            if (_captureState == CaptureState.Recording)
+            {
+                StartTrayRecordingIndicator();
+            }
+            else if (_captureState == CaptureState.Paused)
+            {
+                ShowPausedTrayIndicator();
+            }
+            else if (_captureState == CaptureState.Idle)
+            {
                 notifyIcon.BalloonTipTitle = "Info";
-                notifyIcon.BalloonTipText = "Application minimized to tray.";
+                notifyIcon.BalloonTipText = _hiddenToTray
+                    ? "Recorder hidden. Restore it from the tray."
+                    : "Recorder minimized. Restore it from the taskbar or tray.";
                 notifyIcon.ShowBalloonTip(3000);
             }
-            else
-            {
-                if (_trayRecordingIndicatorTimer != null)
-                    _trayRecordingIndicatorTimer.Stop();
+        }
 
-                notifyIcon.Visible = false;
-            }
+        private void RestoreFromTray()
+        {
+            // Show a hidden window before restoring its native minimized state.
+            if (!Visible)
+                Show();
+
+            WindowState = FormWindowState.Normal;
+            _hiddenToTray = false;
+            UpdateTrayVisibility();
+            Activate();
         }
 
         private void NotifyIcon_MouseDoubleClick(object sender, MouseEventArgs e)
         {
-            WindowState = FormWindowState.Normal;
-            notifyIcon.Visible = false;
+            RestoreFromTray();
         }
 
         #endregion
@@ -281,14 +321,7 @@ namespace SimpleScreenRecorder
                 return;
 
             _isCompletionBalloonActive = false;
-            string folder = _lastCompletedRecordingFolder;
-            if (!string.IsNullOrWhiteSpace(folder) && Directory.Exists(folder))
-            {
-                Process.Start("explorer.exe", folder);
-                return;
-            }
-
-            ShowPath();
+            OpenRecordingsFolder(_lastCompletedRecordingFolder);
         }
 
         #endregion
@@ -297,13 +330,11 @@ namespace SimpleScreenRecorder
 
         private void ShowCtxMenu_Click(object sender, EventArgs e)
         {
-            WindowState = FormWindowState.Normal;
-            notifyIcon.Visible = false;
+            RestoreFromTray();
         }
 
         private void ExitCtxMenu_Click(object sender, EventArgs e)
         {
-            SaveSettings();
             Close();
         }
 
@@ -333,14 +364,41 @@ namespace SimpleScreenRecorder
 
         private void OpenLastRecordingToolStripMenuItem_Click(object sender, EventArgs e)
         {
-            if (!string.IsNullOrWhiteSpace(_lastCompletedRecordingFile) && File.Exists(_lastCompletedRecordingFile))
+            if (File.Exists(_lastCompletedRecordingFile))
             {
-                Process.Start(_lastCompletedRecordingFile);
+                OpenWithShell(_lastCompletedRecordingFile, "recording");
                 return;
             }
 
-            MessageBox.Show("The last recorded file was not found. Please check the recordings folder.",
+            openLastRecordingToolStripMenuItem.Enabled = false;
+            MessageBox.Show(this, "The last recorded file was not found. Please check the recordings folder.",
                 "File Not Found", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        private void OpenRecordingsFolder(string folder)
+        {
+            if (Directory.Exists(folder))
+            {
+                OpenWithShell(folder, "recordings folder");
+                return;
+            }
+
+            MessageBox.Show(this, "The specified recordings path does not exist.", "Error",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+
+        private void OpenWithShell(string path, string description)
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true })?.Dispose();
+            }
+            catch (Exception ex) when (ex is Win32Exception || ex is InvalidOperationException
+                || ex is IOException || ex is UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"Could not open the {description}.\n\n{ex.Message}",
+                    "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         #endregion

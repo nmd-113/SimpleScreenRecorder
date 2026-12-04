@@ -28,12 +28,7 @@ namespace SimpleScreenRecorder
             }
 
             string savedPath = Properties.Settings.Default.OutputPath;
-            string normalizedPath = string.IsNullOrWhiteSpace(savedPath)
-                ? _videosFolder
-                : (Path.HasExtension(savedPath) ? Path.GetDirectoryName(savedPath) : savedPath);
-            if (string.IsNullOrWhiteSpace(normalizedPath) || !Directory.Exists(normalizedPath))
-                normalizedPath = _videosFolder;
-            txtPath.Text = normalizedPath;
+            txtPath.Text = string.IsNullOrWhiteSpace(savedPath) ? _videosFolder : savedPath;
 
             hideonrecordChkBox.Checked = Properties.Settings.Default.HideOnRec;
             countdownChkBox.Checked = Properties.Settings.Default.CountdownEnabled;
@@ -55,17 +50,23 @@ namespace SimpleScreenRecorder
 
             cbRecordSystemAudio.Checked = Properties.Settings.Default.SystemAudioEnabled;
 
-            int savedIndex = Properties.Settings.Default.MicSelectionIndex;
-            if (savedIndex >= 0 && savedIndex < comboBoxMic.Items.Count)
-                comboBoxMic.SelectedIndex = savedIndex;
-            else
-                comboBoxMic.SelectedIndex = 0;
+            var settings = Properties.Settings.Default;
+            string microphoneId = settings.MicrophoneDeviceId;
+            if (string.IsNullOrEmpty(microphoneId))
+                microphoneId = settings.MicSelectionIndex > 0 ? LegacyDeviceSelection : NoMicrophone;
 
-            int savedDisplayIndex = Properties.Settings.Default.DisplaySelection;
-            if (savedDisplayIndex >= 0 && savedDisplayIndex < comboBoxMonitor.Items.Count)
-                comboBoxMonitor.SelectedIndex = savedDisplayIndex;
-            else if (comboBoxMonitor.Items.Count > 0)
-                comboBoxMonitor.SelectedIndex = 0;
+            string displayId = settings.DisplayDeviceId;
+            if (string.IsNullOrEmpty(displayId))
+            {
+                // A stored legacy index can refer to any monitor, including index zero.
+                _ = settings.DisplaySelection;
+                if (settings.PropertyValues[nameof(settings.DisplaySelection)]?.UsingDefaultValue == false)
+                    displayId = LegacyDeviceSelection;
+            }
+
+            SelectDevice(comboBoxMic, microphoneId, "microphone");
+            if (!string.IsNullOrEmpty(displayId))
+                SelectDevice(comboBoxMonitor, displayId, "display");
 
             string savedCodec = Properties.Settings.Default.CodecSelection;
             if (comboBoxCodec.Items.Contains(savedCodec))
@@ -90,21 +91,15 @@ namespace SimpleScreenRecorder
 
         private void SaveSettings()
         {
-            string path = txtPath.Text;
-
-            string directoryToSave = Path.HasExtension(path)
-                ? Path.GetDirectoryName(path)
-                : path;
-
-            Properties.Settings.Default.OutputPath = string.IsNullOrWhiteSpace(directoryToSave)
-                ? _videosFolder
-                : directoryToSave;
+            Properties.Settings.Default.OutputPath = txtPath.Text;
 
             Properties.Settings.Default.VideoQuality = trackBarQuality.Value;
             Properties.Settings.Default.FrameRate = GetSelectedFrameRate();
             Properties.Settings.Default.SystemAudioEnabled = cbRecordSystemAudio.Checked;
-            Properties.Settings.Default.MicSelectionIndex = comboBoxMic.SelectedIndex;
-            Properties.Settings.Default.DisplaySelection = comboBoxMonitor.SelectedIndex;
+            Properties.Settings.Default.MicrophoneDeviceId =
+                (comboBoxMic.SelectedItem as CaptureDevice)?.Id ?? NoMicrophone;
+            Properties.Settings.Default.DisplayDeviceId =
+                (comboBoxMonitor.SelectedItem as CaptureDevice)?.Id ?? string.Empty;
             Properties.Settings.Default.CodecSelection = Convert.ToString(comboBoxCodec.SelectedItem);
             Properties.Settings.Default.VBREnabled = vbrCheck.Checked;
             Properties.Settings.Default.HideOnRec = hideonrecordChkBox.Checked;
@@ -120,101 +115,33 @@ namespace SimpleScreenRecorder
 
         private void LoadSelectedAreaSettings()
         {
-            if (!Properties.Settings.Default.SelectedAreaEnabled)
+            var settings = Properties.Settings.Default;
+            if (settings.SelectedAreaEnabled)
             {
-                _selectedRecordingRegion = null;
-                UpdateAreaSelectionUi();
-                return;
+                _selectedRecordingRegion = new Rectangle(settings.SelectedAreaX, settings.SelectedAreaY,
+                    settings.SelectedAreaWidth, settings.SelectedAreaHeight);
+                _selectedAreaDisplayDeviceName = settings.SelectedAreaDisplayName;
+                _selectedAreaDisplayIdentity = settings.SelectedAreaDisplayIdentity;
+                _selectedAreaDisplayBounds = settings.SelectedAreaDisplayBounds;
+                // Old selections have no associated display identity. Keep area mode
+                // selected so Start requires a new selection or an explicit Clear.
             }
 
-            int width = Properties.Settings.Default.SelectedAreaWidth;
-            int height = Properties.Settings.Default.SelectedAreaHeight;
-
-            if (width <= 0 || height <= 0)
-            {
-                ClearInvalidSelectedAreaSettings();
-                return;
-            }
-
-            Rectangle savedArea = new Rectangle(
-                Properties.Settings.Default.SelectedAreaX,
-                Properties.Settings.Default.SelectedAreaY,
-                width,
-                height);
-
-            if (!TryNormalizeSavedSelectedArea(savedArea, out Rectangle normalizedArea))
-            {
-                ClearInvalidSelectedAreaSettings();
-                return;
-            }
-
-            _selectedRecordingRegion = normalizedArea;
             UpdateAreaSelectionUi();
         }
 
         private void SaveSelectedAreaSettings()
         {
-            if (_selectedRecordingRegion.HasValue)
-            {
-                Rectangle selectedArea = _selectedRecordingRegion.Value;
-                Properties.Settings.Default.SelectedAreaEnabled = true;
-                Properties.Settings.Default.SelectedAreaX = selectedArea.X;
-                Properties.Settings.Default.SelectedAreaY = selectedArea.Y;
-                Properties.Settings.Default.SelectedAreaWidth = selectedArea.Width;
-                Properties.Settings.Default.SelectedAreaHeight = selectedArea.Height;
-            }
-            else
-            {
-                Properties.Settings.Default.SelectedAreaEnabled = false;
-                Properties.Settings.Default.SelectedAreaX = 0;
-                Properties.Settings.Default.SelectedAreaY = 0;
-                Properties.Settings.Default.SelectedAreaWidth = 0;
-                Properties.Settings.Default.SelectedAreaHeight = 0;
-            }
-        }
-
-        private void ClearInvalidSelectedAreaSettings()
-        {
-            _selectedRecordingRegion = null;
-            SaveSelectedAreaSettings();
-            UpdateAreaSelectionUi();
-
-            try
-            {
-                Properties.Settings.Default.Save();
-            }
-            catch
-            {
-                // Ignore startup persistence failures and fall back to the cleaned in-memory state.
-            }
-        }
-
-        private bool TryNormalizeSavedSelectedArea(Rectangle savedArea, out Rectangle normalizedArea)
-        {
-            normalizedArea = Rectangle.Empty;
-
-            if (savedArea.Width < MinRegionWidth || savedArea.Height < MinRegionHeight)
-                return false;
-
-            int maxArea = 0;
-            Rectangle bestIntersection = Rectangle.Empty;
-
-            foreach (Screen screen in Screen.AllScreens)
-            {
-                Rectangle intersection = Rectangle.Intersect(savedArea, screen.Bounds);
-                int area = intersection.Width * intersection.Height;
-                if (area > maxArea)
-                {
-                    maxArea = area;
-                    bestIntersection = intersection;
-                }
-            }
-
-            if (bestIntersection.Width < MinRegionWidth || bestIntersection.Height < MinRegionHeight)
-                return false;
-
-            normalizedArea = bestIntersection;
-            return true;
+            var settings = Properties.Settings.Default;
+            Rectangle area = _selectedRecordingRegion.GetValueOrDefault();
+            settings.SelectedAreaEnabled = _selectedRecordingRegion.HasValue;
+            settings.SelectedAreaX = area.X;
+            settings.SelectedAreaY = area.Y;
+            settings.SelectedAreaWidth = area.Width;
+            settings.SelectedAreaHeight = area.Height;
+            settings.SelectedAreaDisplayName = _selectedAreaDisplayDeviceName ?? string.Empty;
+            settings.SelectedAreaDisplayIdentity = _selectedAreaDisplayIdentity ?? string.Empty;
+            settings.SelectedAreaDisplayBounds = _selectedAreaDisplayBounds.GetValueOrDefault();
         }
 
         #endregion

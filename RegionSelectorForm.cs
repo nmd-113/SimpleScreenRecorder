@@ -1,6 +1,4 @@
 using System;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -16,26 +14,18 @@ namespace SimpleScreenRecorder
 
         #region Constructor
 
-        public RegionSelectorForm() : this(Rectangle.Empty)
-        {
-        }
-
-        public RegionSelectorForm(Rectangle initialBounds)
+        public RegionSelectorForm()
         {
             InitializeComponent();
+        }
 
-            if (IsInDesignMode())
-                return;
-
+        public RegionSelectorForm(Rectangle initialBounds) : this()
+        {
             EmbeddedFont.Apply(this);
-
-            KeyPreview = true;
-            StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            FormBorderStyle = FormBorderStyle.SizableToolWindow;
-            BackColor = Color.DeepSkyBlue;
             Opacity = 0.30;
-            MinimumSize = new Size(320, 180);
+            Resize += RegionSelectorForm_Resize;
+            Move += RegionSelectorForm_Move;
 
             Rectangle bounds = initialBounds;
             if (bounds.Width <= 0 || bounds.Height <= 0)
@@ -52,22 +42,8 @@ namespace SimpleScreenRecorder
 
         private void UpdateSizeLabel()
         {
-            if (IsInDesignMode())
-                return;
-
             lblCurrentSize.Text = $"{Width} x {Height}";
-            lblInstructions.Width = Math.Max(120, ClientSize.Width - lblInstructions.Left - 8);
             SelectedBounds = Bounds;
-        }
-
-        private bool IsInDesignMode()
-        {
-            if (LicenseManager.UsageMode == LicenseUsageMode.Designtime ||
-                DesignMode || (Site != null && Site.DesignMode))
-                return true;
-
-            return Process.GetCurrentProcess().ProcessName.IndexOf(
-                "devenv", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         #endregion
@@ -100,7 +76,7 @@ namespace SimpleScreenRecorder
 
         private void RegionSelectorForm_Move(object sender, EventArgs e)
         {
-            UpdateSizeLabel();
+            SelectedBounds = Bounds;
         }
 
         private void RegionSelectorForm_Resize(object sender, EventArgs e)

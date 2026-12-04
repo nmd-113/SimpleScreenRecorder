@@ -202,5 +202,65 @@ namespace SimpleScreenRecorder.Properties {
                 this["SelectedAreaHeight"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string MicrophoneDeviceId {
+            get {
+                return ((string)(this["MicrophoneDeviceId"]));
+            }
+            set {
+                this["MicrophoneDeviceId"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string DisplayDeviceId {
+            get {
+                return ((string)(this["DisplayDeviceId"]));
+            }
+            set {
+                this["DisplayDeviceId"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string SelectedAreaDisplayName {
+            get {
+                return ((string)(this["SelectedAreaDisplayName"]));
+            }
+            set {
+                this["SelectedAreaDisplayName"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string SelectedAreaDisplayIdentity {
+            get {
+                return ((string)(this["SelectedAreaDisplayIdentity"]));
+            }
+            set {
+                this["SelectedAreaDisplayIdentity"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0, 0, 0, 0")]
+        public global::System.Drawing.Rectangle SelectedAreaDisplayBounds {
+            get {
+                return ((global::System.Drawing.Rectangle)(this["SelectedAreaDisplayBounds"]));
+            }
+            set {
+                this["SelectedAreaDisplayBounds"] = value;
+            }
+        }
     }
 }

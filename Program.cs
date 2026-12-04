@@ -1,8 +1,10 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Security;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -16,106 +18,152 @@ namespace SimpleScreenRecorder
         private const string TempFolderPrefix = "SimpleScreenRecorder_DLLs_";
         private const string DllFileName = "ScreenRecorderLib.dll";
         private const string ResourceName = "SimpleScreenRecorder.Resources.ScreenRecorderLib.dll";
+        private static readonly SecurityIdentifier SystemUser = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         private static Assembly _recorderLibrary;
+
+        internal static string RuntimeDirectory { get; private set; }
 
         [STAThread]
         static void Main()
         {
-            using (var mutex = new Mutex(true, @"Global\SimpleScreenRecorder", out bool createdNew))
+            Mutex mutex;
+            SecurityIdentifier user;
+            bool createdNew;
+            try
+            {
+                using (WindowsIdentity identity = WindowsIdentity.GetCurrent())
+                    user = identity.User;
+                mutex = new Mutex(true, @"Local\SimpleScreenRecorder_" + user.Value, out createdNew);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException
+                || ex is SecurityException || ex is WaitHandleCannotBeOpenedException)
+            {
+                ShowStartupError(ex);
+                return;
+            }
+
+            using (mutex)
             {
                 if (!createdNew)
                     return;
 
-                string tempFolder = null;
-                FileStream dllFile = null;
+                RunSingleInstance(user);
+            }
+        }
+
+        private static void RunSingleInstance(SecurityIdentifier user)
+        {
+            FileStream dllFile = null;
+            try
+            {
                 try
                 {
-                    try
+                    RejectSidecarLibrary();
+                    CleanupTempFolders(user);
+                    RuntimeDirectory = CreatePrivateTempFolder(user);
+                    string dllPath = Path.Combine(RuntimeDirectory, DllFileName);
+
+                    using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
                     {
-                        using (Stream resource = OpenLibraryResource())
+                        if (resource == null)
+                            throw new FileNotFoundException("Embedded DLL not found: " + ResourceName);
+
+                        byte[] expectedHash = ComputeHash(resource);
+                        using (var output = new FileStream(dllPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                         {
-                            byte[] expectedHash = ComputeHash(resource);
-                            CleanupTempFolders(expectedHash);
-                            tempFolder = CreatePrivateTempFolder();
-                            string dllPath = Path.Combine(tempFolder, DllFileName);
-
-                            // Never reuse a DLL already on disk. Close the write handle
-                            // before loading: the Windows loader requires read sharing.
-                            using (var output = new FileStream(dllPath, FileMode.CreateNew,
-                                FileAccess.Write, FileShare.None))
-                            {
-                                resource.Position = 0;
-                                resource.CopyTo(output);
-                            }
-
-                            // Verify through the same read handle that prevents writes
-                            // and deletion for the lifetime of the application.
-                            dllFile = new FileStream(dllPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-                            if (!HashesEqual(expectedHash, ComputeHash(dllFile)))
-                                throw new IOException("The extracted recording library failed its integrity check.");
-
-                            // This is a mixed native/managed assembly and needs a file on
-                            // disk. Load it before any recorder types are JIT-compiled.
-                            _recorderLibrary = Assembly.LoadFrom(dllPath);
-                            AppDomain.CurrentDomain.AssemblyResolve += ResolveRecorderLibrary;
+                            resource.Position = 0;
+                            resource.CopyTo(output);
                         }
-                    }
-                    catch (Exception ex)
-                    {
-                        Debug.WriteLine(ex);
-                        MessageBox.Show("DLL load failed:\n" + ex.Message, "Error",
-                            MessageBoxButtons.OK, MessageBoxIcon.Error);
-                        return;
+
+                        // Keep the verified file locked against replacement for the
+                        // lifetime of the app while permitting the Windows loader to read it.
+                        dllFile = new FileStream(dllPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                        if (!expectedHash.SequenceEqual(ComputeHash(dllFile)))
+                            throw new IOException("The extracted recording library failed its integrity check.");
                     }
 
-                    RunApplication();
+                    _recorderLibrary = Assembly.LoadFrom(dllPath);
+                    AppDomain.CurrentDomain.AssemblyResolve += ResolveRecorderLibrary;
+                    VerifyRecorderBinding();
                 }
-                finally
+                catch (Exception ex)
                 {
-                    AppDomain.CurrentDomain.AssemblyResolve -= ResolveRecorderLibrary;
-                    if (dllFile != null)
-                        dllFile.Dispose();
-                    if (tempFolder != null)
-                        DeleteLibraryFolder(tempFolder);
+                    ShowStartupError(ex);
+                    return;
                 }
+
+                RunApplication();
             }
+            finally
+            {
+                AppDomain.CurrentDomain.AssemblyResolve -= ResolveRecorderLibrary;
+                dllFile?.Dispose();
+                if (RuntimeDirectory != null)
+                    DeleteRuntimeFolder(RuntimeDirectory);
+            }
+        }
+
+        private static void RejectSidecarLibrary()
+        {
+            string sidecar = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, DllFileName);
+            try
+            {
+                File.GetAttributes(sidecar);
+            }
+            catch (FileNotFoundException)
+            {
+                return;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return;
+            }
+
+            throw new IOException($"Move {DllFileName} out of the application folder. This EXE contains its own recording library.");
         }
 
         private static Assembly ResolveRecorderLibrary(object sender, ResolveEventArgs args)
         {
-            // The CLR can request this assembly in the default load context after
-            // LoadFrom. Only resolve the exact identity already verified above.
             return _recorderLibrary != null &&
                 string.Equals(args.Name, _recorderLibrary.FullName, StringComparison.OrdinalIgnoreCase)
                 ? _recorderLibrary : null;
         }
 
-        // Keep recorder type resolution out of Main until the embedded library is loaded.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void VerifyRecorderBinding()
+        {
+            if (!ReferenceEquals(typeof(ScreenRecorderLib.Recorder).Assembly, _recorderLibrary))
+                throw new FileLoadException("The recorder did not bind to the verified embedded library.");
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void RunApplication()
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new ScreenRecorder());
+            using (var form = new ScreenRecorder())
+            {
+                form.InitializeRuntime();
+                Application.Run(form);
+            }
         }
 
-        private static Stream OpenLibraryResource()
+        private static void ShowStartupError(Exception exception)
         {
-            return Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName)
-                ?? throw new FileNotFoundException("Embedded DLL not found: " + ResourceName);
+            Debug.WriteLine(exception);
+            MessageBox.Show("The recorder could not start.\n\n" + exception.Message, "Simple Screen Recorder",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
 
-        private static string CreatePrivateTempFolder()
+        private static string CreatePrivateTempFolder(SecurityIdentifier user)
         {
-            SecurityIdentifier user = WindowsIdentity.GetCurrent().User;
             var security = new DirectorySecurity();
             security.SetOwner(user);
             security.SetAccessRuleProtection(true, false);
             const InheritanceFlags inheritance = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
             security.AddAccessRule(new FileSystemAccessRule(user, FileSystemRights.FullControl,
                 inheritance, PropagationFlags.None, AccessControlType.Allow));
-            security.AddAccessRule(new FileSystemAccessRule(
-                new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), FileSystemRights.FullControl,
+            security.AddAccessRule(new FileSystemAccessRule(SystemUser, FileSystemRights.FullControl,
                 inheritance, PropagationFlags.None, AccessControlType.Allow));
 
             string folder = Path.Combine(Path.GetTempPath(), TempFolderPrefix + Guid.NewGuid().ToString("N"));
@@ -129,71 +177,82 @@ namespace SimpleScreenRecorder
                 return sha256.ComputeHash(stream);
         }
 
-        private static bool HashesEqual(byte[] first, byte[] second)
+        private static bool IsPrivateRuntimeFolder(string folder, SecurityIdentifier user)
         {
-            if (first.Length != second.Length)
+            string suffix = Path.GetFileName(folder).Substring(TempFolderPrefix.Length);
+            if (!Guid.TryParseExact(suffix, "N", out _) ||
+                (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0)
                 return false;
-            for (int i = 0; i < first.Length; i++)
-                if (first[i] != second[i])
-                    return false;
-            return true;
+
+            var security = Directory.GetAccessControl(folder);
+            return user.Equals(security.GetOwner(typeof(SecurityIdentifier))) && security.AreAccessRulesProtected
+                && security.GetAccessRules(true, true, typeof(SecurityIdentifier))
+                    .OfType<FileSystemAccessRule>()
+                    .All(rule => user.Equals(rule.IdentityReference) || SystemUser.Equals(rule.IdentityReference));
         }
 
-        private static void CleanupTempFolders(byte[] expectedHash)
+        private static void CleanupTempFolders(SecurityIdentifier user)
         {
             try
             {
-                SecurityIdentifier user = WindowsIdentity.GetCurrent().User;
-                foreach (string folder in Directory.GetDirectories(Path.GetTempPath(), TempFolderPrefix + "*"))
+                foreach (string folder in Directory.EnumerateDirectories(Path.GetTempPath(), TempFolderPrefix + "*"))
                 {
                     try
                     {
-                        // Only the new GUID layout is ours. Leave legacy PID folders alone.
-                        string suffix = Path.GetFileName(folder).Substring(TempFolderPrefix.Length);
-                        if (!Guid.TryParseExact(suffix, "N", out _) ||
-                            (File.GetAttributes(folder) & FileAttributes.ReparsePoint) != 0 ||
-                            !user.Equals(Directory.GetAccessControl(folder).GetOwner(typeof(SecurityIdentifier))))
-                            continue;
-
-                        string[] entries = Directory.GetFileSystemEntries(folder);
-                        string dllPath = Path.Combine(folder, DllFileName);
-                        if (entries.Length != 1 || !string.Equals(entries[0], dllPath, StringComparison.OrdinalIgnoreCase) ||
-                            (File.GetAttributes(dllPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                            continue;
-
-                        // An active instance holds a conflicting handle. Only remove a
-                        // closed file whose contents match our embedded dependency.
-                        using (var file = new FileStream(dllPath, FileMode.Open, FileAccess.Read, FileShare.None))
-                            if (!HashesEqual(expectedHash, ComputeHash(file)))
-                                continue;
-
-                        DeleteLibraryFolder(folder);
+                        // Allow time for another session to finish creating and locking its DLL.
+                        if (IsPrivateRuntimeFolder(folder, user) &&
+                            Directory.GetLastWriteTimeUtc(folder) < DateTime.UtcNow.AddMinutes(-10))
+                            DeleteRuntimeFolder(folder);
                     }
-                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+                    catch (Exception ex) when (IsFileAccessError(ex))
                     {
                         Debug.WriteLine("Temporary library cleanup skipped: " + ex.Message);
                     }
                 }
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            catch (Exception ex) when (IsFileAccessError(ex))
             {
                 Debug.WriteLine("Temporary library cleanup skipped: " + ex.Message);
             }
         }
 
-        private static void DeleteLibraryFolder(string folder)
+        private static void DeleteRuntimeFolder(string folder)
         {
             try
             {
-                // Never recursively delete a temporary directory. Native images may
-                // remain locked until process exit; retry verified leftovers next launch.
-                File.Delete(Path.Combine(folder, DllFileName));
+                string[] entries = Directory.GetFileSystemEntries(folder);
+                foreach (string entry in entries)
+                {
+                    string name = Path.GetFileName(entry);
+                    bool isLog = name.StartsWith("audio-", StringComparison.Ordinal)
+                        && name.EndsWith(".log", StringComparison.Ordinal)
+                        && Guid.TryParseExact(Path.GetFileNameWithoutExtension(name).Substring(6), "N", out _);
+                    if ((!isLog && !string.Equals(name, DllFileName, StringComparison.OrdinalIgnoreCase))
+                        || (File.GetAttributes(entry) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                        return;
+                }
+
+                string dllPath = Path.Combine(folder, DllFileName);
+                if (File.Exists(dllPath))
+                {
+                    // A running process holds a read lock. A mapped image may remain
+                    // locked after our read handle closes, until process exit.
+                    using (new FileStream(dllPath, FileMode.Open, FileAccess.Read, FileShare.None))
+                    {
+                    }
+                }
+
+                foreach (string entry in entries)
+                    File.Delete(entry);
                 Directory.Delete(folder, false);
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException)
+            catch (Exception ex) when (IsFileAccessError(ex))
             {
                 Debug.WriteLine("Temporary library cleanup deferred: " + ex.Message);
             }
         }
+
+        private static bool IsFileAccessError(Exception exception) =>
+            exception is IOException || exception is UnauthorizedAccessException || exception is SecurityException;
     }
 }

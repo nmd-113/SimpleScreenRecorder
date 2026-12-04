@@ -91,17 +91,23 @@ namespace SimpleScreenRecorder
             return font;
         }
 
-        public static void Apply(Control control, float scale = 1F)
+        internal static Font Resolve(Font font)
         {
-            if (control == null)
-                return;
+            // Consolas is the designer's stock fallback for the bundled font.
+            return string.Equals(font.FontFamily.Name, "Consolas", StringComparison.OrdinalIgnoreCase)
+                ? Create(font.Size, font.Style)
+                : font;
+        }
 
-            float size = control.Font.Size * scale;
-            FontStyle style = control.Font.Style;
-            control.Font = Create(size, style);
+        public static void Apply(Control control)
+        {
+            Font current = control.Font;
+            Font resolved = Resolve(current);
+            if (!ReferenceEquals(current, resolved))
+                control.Font = resolved;
 
             foreach (Control child in control.Controls)
-                Apply(child, scale);
+                Apply(child);
         }
 
         [DllImport("gdi32.dll", EntryPoint = "AddFontMemResourceEx", SetLastError = true)]

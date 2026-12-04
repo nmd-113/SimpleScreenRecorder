@@ -5,11 +5,22 @@ Simple Screen Recorder is a lightweight, portable Windows screen recorder.
 Record a full display or a selected area, with Windows audio, microphone audio, or both.
 Save your recordings as MP4 files and control recording with buttons, hotkeys, or the tray menu.
 
-**[Download Simple Screen Recorder](https://github.com/nmd-113/SimpleScreenRecorder/releases)**
+**[Download the latest release](https://github.com/nmd-113/SimpleScreenRecorder/releases/latest)**
 
-![Screenshot](https://naetech.ro/wp-content/uploads/2025/SimpleScreenRecorder/simplescreenrecorder.png?v1.1.0.3)
+![Simple Screen Recorder v1.1.0.5](docs/screenshot.png)
 
 ---
+
+## What's new in v1.1.0.5
+
+- Stop or cancel immediately with **F10**, including during the countdown. The
+  app waits for MP4 finalization and reports any output file left by a failed save.
+- Area capture requires a valid selection on the intended display. Saved device
+  choices follow the device when Windows reorders the list.
+- Recording names are unique, and recordings stay in the folder you choose.
+  VBR quality now follows the quality slider.
+- **Hide** and **Minimize** have separate title-bar icons. Tooltips are shorter,
+  and both forms are editable in the Visual Studio Windows Forms Designer.
 
 ## Main Features
 
@@ -37,10 +48,12 @@ privileges are required. You only need the EXE and the runtimes listed under
 [Requirements](#requirements).
 
 To update, close the app and replace the EXE in the same folder, keeping the same
-filename so your saved preferences can carry over.
+filename so your saved preferences can carry over. If an older build saved a
+microphone, display, or area without a device identity, confirm that selection
+again before recording.
 
 1. Open **Simple Screen Recorder**.
-2. Choose where recordings should be saved.
+2. Choose where recordings should be saved. If the folder becomes unavailable, choose it again before recording.
 3. Choose your audio options:
    - Windows Audio
    - Microphone
@@ -53,7 +66,8 @@ filename so your saved preferences can carry over.
    - Choose a monitor to record its full display.
    - Click **Select Area** to record only part of the screen.
 6. Click **Start Recording** or press **F9**.
-7. Click **Stop Recording** or press **F10**.
+7. Click **Stop Recording** or press **F10**. Wait for the save to finish before
+   closing the app. **F10** also cancels the optional countdown.
 
 While recording, click **Pause Recording** or press **F9** to pause. Click
 **Resume Recording** or press **F9** again to continue.
@@ -74,7 +88,8 @@ Then:
 - Press **Esc** to cancel
 - Double-click to confirm
 
-Click **Clear** to return to full-display recording.
+Click **Clear** to return to full-display recording. If the selected display is
+unavailable or its layout changes, select the area again before recording.
 
 ---
 
@@ -95,9 +110,8 @@ Higher FPS gives smoother video, but uses more system resources and creates larg
 
 The quality slider has 10 levels.
 
-Lower quality creates smaller files.
-
-Higher quality creates sharper video but larger files.
+In CBR mode the slider sets the target bitrate. In VBR mode it sets the encoder
+quality target, and file size depends on the content.
 
 ### Codec
 
@@ -121,7 +135,12 @@ You can still use the buttons and tray menu.
 
 ## Tray Menu
 
-When minimized, the app can be controlled from the tray.
+**Hide** (`▾`) removes the window from the taskbar and keeps the tray icon.
+**Minimize** (`—`) keeps both the taskbar entry and the tray icon. **Hide on record** uses Hide
+automatically when recording starts.
+
+To restore from the tray, double-click the tray icon or choose **Show**. Minimized
+windows can also be restored from the taskbar.
 
 You can:
 
@@ -159,8 +178,9 @@ antivirus vendor before running the app.
 ## Notes
 
 - Selected-area recording works best when the selected area is fully inside one monitor.
-- If the selected area crosses multiple monitors, the app records the main part of the selected area.
-- On some mixed-DPI multi-monitor setups, selected-area recording may be slightly offset.
+- If the selected area crosses multiple monitors, the app records the largest usable portion on one display.
+- If Windows reports a display change during capture, the recorder stops and saves the current file.
+- If an audio source cannot be confirmed at startup, the app shows a warning with the result.
 - H.265 support depends on your PC/GPU.
 
 ---
@@ -170,8 +190,11 @@ antivirus vendor before running the app.
 Use Visual Studio 2022 with the .NET Framework 4.8 Developer Pack. Open
 `SimpleScreenRecorder.sln`, select **Release | x64**, and build.
 
-The executable is generated in `bin\x64\Release`. Distribute only
-`SimpleScreenRecorder.exe`; the PDB is optional debugging information.
+The build generates `bin\x64\Release\SimpleScreenRecorder.exe`. The library,
+license notices, and debugging symbols are embedded. Distribute this one EXE.
+
+Open `SimpleScreenRec.cs` and `RegionSelectorForm.cs` with **View Designer** to
+edit the forms. Device detection, settings, and hotkeys run when the app starts.
 
 ---
 

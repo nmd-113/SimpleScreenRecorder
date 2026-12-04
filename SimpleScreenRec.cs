@@ -1,24 +1,38 @@
+using Microsoft.Win32;
 using System;
+using System.Diagnostics;
 using System.Windows.Forms;
 
 namespace SimpleScreenRecorder
 {
     public partial class ScreenRecorder : Form
     {
+        private bool _runtimeInitialized;
+        private bool _isAskingToClose;
+        private bool _exitRequested;
+        private bool _systemShutdownRequested;
+
         #region Constructor
 
         public ScreenRecorder()
         {
             InitializeComponent();
+        }
 
-            if (IsInDesignMode())
+        internal void InitializeRuntime()
+        {
+            if (_runtimeInitialized)
                 return;
 
+            _videosFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
             ApplyUiAppearance();
 
             appverLbl.Text = "by NaeTech  |  v" + Application.ProductVersion;
-            notifyIcon.ContextMenuStrip = contextMenuStrip;
             notifyIcon.BalloonTipClicked += NotifyIcon_BalloonTipClicked;
+            cbrCheck.CheckedChanged += CbrCheck_CheckedChanged;
+            vbrCheck.CheckedChanged += VbrCheck_CheckedChanged;
+            trackBarQuality.Scroll += TrackBarQuality_Scroll;
+            FormClosing += ScreenRecorder_FormClosing;
 
             try
             {
@@ -36,7 +50,22 @@ namespace SimpleScreenRecorder
             if (string.IsNullOrWhiteSpace(txtPath.Text))
                 txtPath.Text = _videosFolder;
 
-            InitializeToolTips();
+            comboBoxMic.DropDown += (sender, args) => LoadAudioDevices();
+            comboBoxMonitor.DropDown += (sender, args) => DetectMonitors();
+
+            try
+            {
+                SystemEvents.DisplaySettingsChanged += RecordingDisplaySettingsChanged;
+                Disposed += (sender, args) => SystemEvents.DisplaySettingsChanged -= RecordingDisplaySettingsChanged;
+            }
+            catch (InvalidOperationException ex)
+            {
+                Debug.WriteLine("Could not monitor display settings: " + ex.Message);
+            }
+
+            _runtimeInitialized = true;
+            if (IsHandleCreated)
+                InitializeRuntimeHandle();
         }
 
         #endregion
@@ -46,69 +75,77 @@ namespace SimpleScreenRecorder
         private void CbrCheck_CheckedChanged(object sender, EventArgs e)
         {
             vbrCheck.Checked = !cbrCheck.Checked;
+            TrackBarQuality_Scroll(sender, e);
         }
 
         private void VbrCheck_CheckedChanged(object sender, EventArgs e)
         {
             cbrCheck.Checked = !vbrCheck.Checked;
+            TrackBarQuality_Scroll(sender, e);
         }
 
         private async void ScreenRecorder_FormClosing(object sender, FormClosingEventArgs e)
         {
-            if (IsInDesignMode())
-                return;
-
-            SaveSettings();
-
-            if (_isClosingAfterRecordingStop)
+            bool systemShutdown = e.CloseReason == CloseReason.WindowsShutDown
+                || e.CloseReason == CloseReason.TaskManagerClosing;
+            RecordingSession session = _recordingSession;
+            if (session == null)
             {
-                e.Cancel = false;
-                return;
-            }
-
-            if (_isStartingRecording)
-            {
-                e.Cancel = true;
-                ShowTemporaryCooldownStatus("Status: Please wait for startup to finish before exiting...");
-                return;
-            }
-
-            bool isActiveRecording = _recorder != null &&
-                (_recorder.Status == ScreenRecorderLib.RecorderStatus.Recording
-                || _recorder.Status == ScreenRecorderLib.RecorderStatus.Paused);
-            if (isActiveRecording || _isStoppingRecording)
-            {
-                var result = MessageBox.Show(
-                    "Recording in progress. Stop and exit?",
-                    "Confirm Exit",
-                    MessageBoxButtons.YesNo,
-                    MessageBoxIcon.Warning
-                );
-
-                if (result == DialogResult.No)
-                {
-                    e.Cancel = true;
-                    return;
-                }
-
-                e.Cancel = true;
-
+                if (!systemShutdown)
+                    _exitRequested = true;
                 try
                 {
-                    await StopAndDisposeRecorderAsync();
-                    _isClosingAfterRecordingStop = true;
-                    Close();
+                    SaveSettings();
                 }
                 catch (Exception ex)
                 {
-                    MessageBox.Show("Error stopping recorder: " + ex.Message,
-                        "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    Debug.WriteLine("Could not save settings: " + ex);
+                    if (!systemShutdown && !_systemShutdownRequested)
+                        MessageBox.Show(this, "Could not save settings:\n" + ex.Message,
+                            "Settings Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 }
-
                 return;
             }
 
-            e.Cancel = false;
+            e.Cancel = true;
+            if (systemShutdown)
+            {
+                if (_systemShutdownRequested)
+                    return;
+
+                // This notification only queries whether Windows can end the
+                // session. Finish the MP4 without committing the app to exit.
+                _systemShutdownRequested = true;
+                RequestRecordingStop(session);
+                await session.Finished.Task;
+                _systemShutdownRequested = false;
+                return;
+            }
+
+            if (_exitRequested || _isAskingToClose)
+                return;
+
+            if (!ConfirmExit("A recording is in progress or still saving. Stop and exit?"))
+                return;
+
+            _exitRequested = true;
+            RequestRecordingStop(session);
+            await session.Finished.Task;
+            TryBeginInvoke(Close);
+        }
+
+        private bool ConfirmExit(string message)
+        {
+            _isAskingToClose = true;
+            try
+            {
+                return MessageBox.Show(this, message, "Confirm Exit", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Question) == DialogResult.Yes;
+            }
+            finally
+            {
+                _isAskingToClose = false;
+            }
         }
 
         #endregion
@@ -117,8 +154,18 @@ namespace SimpleScreenRecorder
 
         private void TrackBarQuality_Scroll(object sender, EventArgs e)
         {
+            if (trackBarQuality == null || lblQualityValue == null)
+                return;
+
+            int level = trackBarQuality.Value;
+            if (vbrCheck.Checked)
+            {
+                lblQualityValue.Text = $"Quality: Level {level} ({GetEncoderQuality(level)}%)";
+                return;
+            }
+
             string qualityName;
-            switch (trackBarQuality.Value)
+            switch (level)
             {
                 case 1: qualityName = "Very Low (2 Mbps)"; break;
                 case 2: qualityName = "Low (4 Mbps)"; break;
@@ -138,16 +185,17 @@ namespace SimpleScreenRecorder
 
         private void ExitBtn_Click(object sender, EventArgs e)
         {
-            if (MessageBox.Show("Are you sure you want to exit?", "Confirm Exit", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes)
-            {
-                SaveSettings();
+            if (_recordingSession != null || ConfirmExit("Are you sure you want to exit?"))
                 Close();
-            }
         }
 
         private void HideBtn_Click(object sender, EventArgs e)
         {
-            WindowState = FormWindowState.Minimized;
+            HideToTray();
+        }
+
+        private void MinimizeBtn_Click(object sender, EventArgs e)
+        {
             MinimizeApp();
         }
 

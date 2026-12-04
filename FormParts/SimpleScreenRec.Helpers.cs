@@ -1,14 +1,7 @@
-﻿using ScreenRecorderLib;
 using System;
-using System.Collections.Generic;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Drawing;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace SimpleScreenRecorder
@@ -17,11 +10,13 @@ namespace SimpleScreenRecorder
     {
         #region Fields
 
-        private string _outputPath;
-        private readonly string _videosFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
-        private Dictionary<string, string> _inputDevicesMap;
-        private List<RecordableDisplay> _availableDisplays;
+        private string _videosFolder;
         private Rectangle? _selectedRecordingRegion;
+        private string _selectedAreaDisplayDeviceName;
+        private Rectangle? _selectedAreaDisplayBounds;
+        private bool _isSelectingArea;
+        private bool _isChoosingFolder;
+        private Timer _flashTimer;
         private SelectedAreaOverlayForm _selectedAreaOverlay;
 
         [DllImport("dwmapi.dll")]
@@ -29,121 +24,19 @@ namespace SimpleScreenRecorder
 
         #endregion
 
-        #region Initialization Helpers
-
-        private void InitializeToolTips()
-        {
-            toolTip.SetToolTip(comboBoxMic, "Select a microphone for audio input, or leave it on None.");
-            toolTip.SetToolTip(cbRecordSystemAudio, "Record system audio such as app sound, music, and browser audio.");
-
-            toolTip.SetToolTip(comboBoxCodec, "Choose the video codec: H.264 for compatibility or H.265 for smaller files on supported systems.");
-            toolTip.SetToolTip(comboBoxFps, "Higher FPS gives smoother video but larger files and higher GPU/CPU usage.");
-            toolTip.SetToolTip(comboBoxMonitor, "Select the display that will be recorded when no custom area is active.");
-            toolTip.SetToolTip(trackBarQuality, "Higher quality gives sharper video but larger files.");
-            toolTip.SetToolTip(vbrCheck, "Variable Bitrate adjusts bitrate as needed for smaller files.");
-            toolTip.SetToolTip(cbrCheck, "Constant Bitrate keeps bitrate steadier for more predictable file output.");
-            toolTip.SetToolTip(btnSelectArea, "Open the area selector and choose a custom part of the screen to record.");
-
-            toolTip.SetToolTip(btnBrowse, "Choose a folder for new recordings.");
-            toolTip.SetToolTip(showPath, "Open the current recordings folder.");
-
-            toolTip.SetToolTip(countdownChkBox, "Wait 3 seconds before recording starts.");
-            toolTip.SetToolTip(hideonrecordChkBox, "Automatically minimize the app to the tray after recording starts.");
-        }
-
-        #endregion
-
-        #region Device / Monitor Loading
-
-        private void LoadAudioDevices()
-        {
-            try
-            {
-                comboBoxMic.Items.Clear();
-                comboBoxMic.Items.Add("None");
-
-                var devices = Recorder.GetSystemAudioDevices(AudioDeviceSource.InputDevices);
-
-                if (devices != null && devices.Count > 0)
-                {
-                    _inputDevicesMap = devices.ToDictionary(d => d.FriendlyName, d => d.DeviceName);
-                    foreach (var device in devices)
-                        comboBoxMic.Items.Add(device.FriendlyName);
-                }
-                else
-                {
-                    _inputDevicesMap = new Dictionary<string, string>();
-                }
-            }
-            catch (Exception ex)
-            {
-                comboBoxMic.Items.Clear();
-                comboBoxMic.Items.Add("None");
-                _inputDevicesMap = new Dictionary<string, string>();
-                MessageBox.Show("Error loading audio devices: " + ex.Message, "Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
-
-        private void DetectMonitors()
-        {
-            try
-            {
-                _availableDisplays = Recorder.GetDisplays().ToList();
-                comboBoxMonitor.Items.Clear();
-
-                if (_availableDisplays == null || _availableDisplays.Count == 0)
-                {
-                    MessageBox.Show("No valid recording sources (monitors) were found.",
-                        "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                    comboBoxMonitor.Enabled = false;
-                    btnStart.Enabled = false;
-                    return;
-                }
-
-                string primaryDisplayDeviceName = Screen.PrimaryScreen?.DeviceName;
-                foreach (var display in _availableDisplays.Select((d, i) => new { Display = d, Index = i + 1 }))
-                {
-                    bool isPrimaryDisplay = !string.IsNullOrWhiteSpace(primaryDisplayDeviceName) &&
-                        string.Equals(display.Display.DeviceName, primaryDisplayDeviceName,
-                            StringComparison.OrdinalIgnoreCase);
-                    string uniqueName = $"{display.Index}. {display.Display.FriendlyName}" +
-                        (isPrimaryDisplay ? " *" : string.Empty);
-                    comboBoxMonitor.Items.Add(uniqueName);
-                }
-
-                comboBoxMonitor.SelectedIndex = 0;
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show("Error detecting monitors: " + ex.Message,
-                    "Eroare", MessageBoxButtons.OK, MessageBoxIcon.Error);
-                comboBoxMonitor.Enabled = false;
-                btnStart.Enabled = false;
-            }
-        }
-
-        #endregion
-
         #region Path Helpers
-
-        private string GenerateFileName()
-        {
-            return "Recording_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".mp4";
-        }
 
         private string ResolveOutputPath(string currentPathText)
         {
-            string directory = string.IsNullOrWhiteSpace(currentPathText)
-                ? _videosFolder
-                : (Path.HasExtension(currentPathText)
-                    ? Path.GetDirectoryName(currentPathText)
-                    : currentPathText);
+            if (string.IsNullOrWhiteSpace(currentPathText))
+                throw new IOException("Choose a folder for the recording.");
 
-            if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
-                directory = _videosFolder;
+            string directory = Path.GetFullPath(currentPathText);
+            if (!Directory.Exists(directory))
+                throw new DirectoryNotFoundException("The selected recording folder is unavailable: " + directory);
 
-            return Path.Combine(directory, GenerateFileName());
+            string fileName = $"Recording_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.mp4";
+            return Path.Combine(directory, fileName);
         }
 
         #endregion
@@ -196,27 +89,26 @@ namespace SimpleScreenRecorder
 
         private void UpdateAreaSelectionUi()
         {
-            btnSelectArea.Text = "Select Area";
-            btnClearArea.Enabled = _selectedRecordingRegion.HasValue;
+            btnClearArea.Enabled = _captureState == CaptureState.Idle && _selectedRecordingRegion.HasValue;
 
-            if (_selectedRecordingRegion.HasValue)
-            {
-                areaStatusLabel.Text = $"Area: {_selectedRecordingRegion.Value.Width}x{_selectedRecordingRegion.Value.Height}";
-            }
-            else
-            {
+            if (!_selectedRecordingRegion.HasValue)
                 areaStatusLabel.Text = "Area: Full Display";
-            }
+            else if (GetSelectedAreaScreen() == null)
+                areaStatusLabel.Text = "Area: Reselect";
+            else
+                areaStatusLabel.Text = $"Area: {_selectedRecordingRegion.Value.Width}x{_selectedRecordingRegion.Value.Height}";
 
             UpdateSelectedAreaOverlay();
         }
 
         private void UpdateSelectedAreaOverlay()
         {
-            if (IsInDesignMode() || !IsHandleCreated)
+            if (!_runtimeInitialized || !IsHandleCreated)
                 return;
 
-            if (!_selectedRecordingRegion.HasValue)
+            Screen currentScreen = _isSelectingArea || !Visible || WindowState == FormWindowState.Minimized
+                ? null : GetSelectedAreaScreen();
+            if (!_selectedRecordingRegion.HasValue || currentScreen == null)
             {
                 HideSelectedAreaOverlay();
                 return;
@@ -225,7 +117,7 @@ namespace SimpleScreenRecorder
             if (_selectedAreaOverlay == null || _selectedAreaOverlay.IsDisposed)
                 _selectedAreaOverlay = new SelectedAreaOverlayForm();
 
-            _selectedAreaOverlay.ShowFor(_selectedRecordingRegion.Value);
+            _selectedAreaOverlay.ShowFor(Rectangle.Intersect(_selectedRecordingRegion.Value, currentScreen.Bounds));
         }
 
         private void HideSelectedAreaOverlay()
@@ -250,13 +142,13 @@ namespace SimpleScreenRecorder
         private void SetControlsEnabled(bool enabled)
         {
             bool canUsePrimaryAction = enabled
-                || (_recorder != null
-                    && (_recorder.Status == RecorderStatus.Recording || _recorder.Status == RecorderStatus.Paused)
-                    && !_isStoppingRecording
-                    && !_isCountdownActive);
+                || _captureState == CaptureState.Recording || _captureState == CaptureState.Paused;
+            bool canStop = _captureState == CaptureState.Preparing || _captureState == CaptureState.Countdown
+                || _captureState == CaptureState.Starting || _captureState == CaptureState.Recording
+                || _captureState == CaptureState.Paused;
 
             btnStart.Enabled = canUsePrimaryAction;
-            btnStop.Enabled = !enabled;
+            btnStop.Enabled = canStop;
             btnSelectArea.Enabled = enabled;
             btnClearArea.Enabled = enabled && _selectedRecordingRegion.HasValue;
             btnBrowse.Enabled = enabled;
@@ -268,6 +160,7 @@ namespace SimpleScreenRecorder
             cbrCheck.Enabled = enabled;
             vbrCheck.Enabled = enabled;
             countdownChkBox.Enabled = enabled;
+            hideonrecordChkBox.Enabled = enabled;
             cbRecordSystemAudio.Enabled = enabled;
             lblStatus.ForeColor = enabled ? Color.White : Color.Red;
 
@@ -275,7 +168,7 @@ namespace SimpleScreenRecorder
                 startRecordingToolStripMenuItem.Enabled = canUsePrimaryAction;
 
             if (stopRecordingToolStripMenuItem != null)
-                stopRecordingToolStripMenuItem.Enabled = !enabled;
+                stopRecordingToolStripMenuItem.Enabled = canStop;
 
             UpdatePrimaryActionUi();
         }
@@ -301,134 +194,44 @@ namespace SimpleScreenRecorder
         {
             string buttonText = "Start Recording (F9)";
             string menuText = "Start Recording";
-            string tooltipText = "Start recording with the current settings.";
 
-            if (_recorder != null && _recorder.Status == RecorderStatus.Paused)
+            if (_captureState == CaptureState.Paused)
             {
                 buttonText = "Resume Recording (F9)";
                 menuText = "Resume Recording";
-                tooltipText = "Resume the paused recording.";
             }
-            else if (_recorder != null && _recorder.Status == RecorderStatus.Recording)
+            else if (_captureState == CaptureState.Recording)
             {
                 buttonText = "Pause Recording (F9)";
                 menuText = "Pause Recording";
-                tooltipText = "Pause the current recording.";
             }
 
             btnStart.Text = buttonText;
 
             if (startRecordingToolStripMenuItem != null)
                 startRecordingToolStripMenuItem.Text = menuText;
-
-            if (toolTip != null)
-                toolTip.SetToolTip(btnStart, tooltipText);
         }
 
         private void ShowPath()
         {
-            string savepath = txtPath.Text;
-
-            if (Directory.Exists(savepath))
-            {
-                Process.Start("explorer.exe", savepath);
-            }
-            else
-            {
-                MessageBox.Show("The specified recordings path does not exist.", "Error",
-                    MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
+            OpenRecordingsFolder(txtPath.Text);
         }
 
-        public void FlashLabel(Label lbl, bool enable, int interval = 500)
+        private void FlashLabel(Label label, bool enabled, int interval = 500)
         {
-            if (lbl == null || lbl.IsDisposed)
+            _flashTimer?.Stop();
+            label.ForeColor = enabled ? Color.Red : Color.White;
+            if (!enabled)
                 return;
 
-            CancellationTokenSource previousCts = lbl.Tag as CancellationTokenSource;
-
-            if (enable)
+            if (_flashTimer == null)
             {
-                if (previousCts != null)
-                {
-                    previousCts.Cancel();
-                    previousCts.Dispose();
-                }
-
-                var cts = new CancellationTokenSource();
-                lbl.Tag = cts;
-
-                _ = Task.Run(async () =>
-                {
-                    bool on = false;
-                    try
-                    {
-                        while (!cts.Token.IsCancellationRequested)
-                        {
-                            if (lbl.IsDisposed || !lbl.IsHandleCreated)
-                                break;
-
-                            if (lbl.InvokeRequired)
-                            {
-                                lbl.BeginInvoke((Action)(() =>
-                                {
-                                    if (!lbl.IsDisposed && ReferenceEquals(lbl.Tag, cts))
-                                        lbl.ForeColor = on ? Color.Red : Color.White;
-                                }));
-                            }
-                            else
-                            {
-                                if (ReferenceEquals(lbl.Tag, cts))
-                                    lbl.ForeColor = on ? Color.Red : Color.White;
-                            }
-
-                            on = !on;
-                            await Task.Delay(interval, cts.Token);
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                    }
-                    catch (ObjectDisposedException)
-                    {
-                    }
-                    finally
-                    {
-                        try
-                        {
-                            if (!lbl.IsDisposed && lbl.IsHandleCreated)
-                            {
-                                if (lbl.InvokeRequired)
-                                {
-                                    lbl.BeginInvoke((Action)(() =>
-                                    {
-                                        if (!lbl.IsDisposed && ReferenceEquals(lbl.Tag, cts))
-                                            lbl.ForeColor = Color.White;
-                                    }));
-                                }
-                                else
-                                {
-                                    if (ReferenceEquals(lbl.Tag, cts))
-                                        lbl.ForeColor = Color.White;
-                                }
-                            }
-                        }
-                        catch (ObjectDisposedException)
-                        {
-                        }
-                    }
-                });
+                _flashTimer = new Timer(components);
+                _flashTimer.Tick += (sender, args) =>
+                    label.ForeColor = label.ForeColor == Color.Red ? Color.White : Color.Red;
             }
-            else if (previousCts != null)
-            {
-                previousCts.Cancel();
-                previousCts.Dispose();
-
-                if (!lbl.IsDisposed)
-                    lbl.ForeColor = Color.White;
-
-                lbl.Tag = null;
-            }
+            _flashTimer.Interval = interval;
+            _flashTimer.Start();
         }
 
         #endregion
@@ -437,17 +240,23 @@ namespace SimpleScreenRecorder
 
         private void BtnBrowse_Click(object sender, EventArgs e)
         {
-            using (FolderBrowserDialog fbd = new FolderBrowserDialog())
+            _isChoosingFolder = true;
+            try
             {
-                fbd.Description = "Select folder to save recordings";
-                fbd.SelectedPath = string.IsNullOrWhiteSpace(txtPath.Text) ? _videosFolder : txtPath.Text;
-                fbd.ShowNewFolderButton = true;
-
-                if (fbd.ShowDialog() == DialogResult.OK)
+                using (var dialog = new FolderBrowserDialog
                 {
-                    txtPath.Text = fbd.SelectedPath;
-                    _outputPath = null;
+                    Description = "Select folder to save recordings",
+                    SelectedPath = Directory.Exists(txtPath.Text) ? txtPath.Text : _videosFolder,
+                    ShowNewFolderButton = true
+                })
+                {
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                        txtPath.Text = dialog.SelectedPath;
                 }
+            }
+            finally
+            {
+                _isChoosingFolder = false;
             }
         }
 
@@ -457,32 +266,80 @@ namespace SimpleScreenRecorder
 
         private void BtnSelectArea_Click(object sender, EventArgs e)
         {
-            Rectangle initialBounds = _selectedRecordingRegion ?? GetDefaultSelectionBounds();
+            Screen currentScreen = GetSelectedAreaScreen();
+            Rectangle initialBounds = currentScreen == null
+                ? GetDefaultSelectionBounds()
+                : _selectedRecordingRegion.GetValueOrDefault();
 
             HideSelectedAreaOverlay();
+            _isSelectingArea = true;
             try
             {
                 using (var selector = new RegionSelectorForm(initialBounds))
                 {
-                    if (selector.ShowDialog(this) == DialogResult.OK)
-                    {
-                        _selectedRecordingRegion = selector.SelectedBounds;
-                        UpdateAreaSelectionUi();
-                        lblStatus.Text = $"Status: Area selected {_selectedRecordingRegion.Value.Width}x{_selectedRecordingRegion.Value.Height}";
-                    }
+                    if (selector.ShowDialog(this) != DialogResult.OK)
+                        return;
+
+                    Rectangle selection = selector.SelectedBounds;
+                    Screen target = FindAreaScreen(selection);
+                    _selectedRecordingRegion = selection;
+                    _selectedAreaDisplayDeviceName = target?.DeviceName;
+                    _selectedAreaDisplayBounds = target?.Bounds;
+                    _selectedAreaDisplayIdentity = target == null ? null : GetDisplayIdentity(target.DeviceName);
+                    bool usable = GetSelectedAreaScreen() != null;
+                    lblStatus.Text = usable ? "Status: Area selected." : "Status: Reselect an area on an active display.";
                 }
             }
             finally
             {
-                UpdateSelectedAreaOverlay();
+                _isSelectingArea = false;
+                UpdateAreaSelectionUi();
             }
         }
 
         private void BtnClearArea_Click(object sender, EventArgs e)
         {
             _selectedRecordingRegion = null;
+            _selectedAreaDisplayDeviceName = null;
+            _selectedAreaDisplayIdentity = null;
+            _selectedAreaDisplayBounds = null;
             UpdateAreaSelectionUi();
             lblStatus.Text = "Status: Full display mode.";
+        }
+
+        private static Screen FindAreaScreen(Rectangle selection)
+        {
+            Screen bestScreen = null;
+            long largestArea = 0;
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                Rectangle intersection = Rectangle.Intersect(selection, screen.Bounds);
+                if (intersection.Width < MinRegionWidth || intersection.Height < MinRegionHeight)
+                    continue;
+
+                long area = (long)intersection.Width * intersection.Height;
+                if (area > largestArea)
+                {
+                    largestArea = area;
+                    bestScreen = screen;
+                }
+            }
+            return bestScreen;
+        }
+
+        private Screen GetSelectedAreaScreen()
+        {
+            if (!_selectedAreaDisplayBounds.HasValue || string.IsNullOrEmpty(_selectedAreaDisplayIdentity))
+                return null;
+
+            foreach (Screen screen in Screen.AllScreens)
+            {
+                if (screen.Bounds == _selectedAreaDisplayBounds.Value
+                    && DeviceIdEquals(screen.DeviceName, _selectedAreaDisplayDeviceName)
+                    && DeviceIdEquals(GetDisplayIdentity(screen.DeviceName), _selectedAreaDisplayIdentity))
+                    return screen;
+            }
+            return null;
         }
 
         private Rectangle GetDefaultSelectionBounds()
@@ -490,42 +347,15 @@ namespace SimpleScreenRecorder
             const int defaultWidth = 1280;
             const int defaultHeight = 720;
 
-            Screen targetScreen = Screen.PrimaryScreen;
-            if (comboBoxMonitor.SelectedIndex >= 0 && comboBoxMonitor.SelectedIndex < Screen.AllScreens.Length)
-            {
-                targetScreen = Screen.AllScreens[comboBoxMonitor.SelectedIndex];
-            }
-
-            Rectangle area = targetScreen.WorkingArea;
+            string deviceName = GetSelectedDisplayDeviceName();
+            Screen targetScreen = Array.Find(Screen.AllScreens, screen => DeviceIdEquals(screen.DeviceName, deviceName))
+                ?? Screen.PrimaryScreen;
+            Rectangle area = targetScreen?.WorkingArea ?? SystemInformation.VirtualScreen;
             int width = Math.Min(defaultWidth, area.Width);
             int height = Math.Min(defaultHeight, area.Height);
             int x = area.Left + (area.Width - width) / 2;
             int y = area.Top + (area.Height - height) / 2;
-
-            Rectangle centered = new Rectangle(x, y, width, height);
-            Rectangle virtualScreen = SystemInformation.VirtualScreen;
-            centered.Intersect(virtualScreen);
-            if (centered.Width <= 0 || centered.Height <= 0)
-            {
-                centered = new Rectangle(virtualScreen.Left, virtualScreen.Top, Math.Min(defaultWidth, virtualScreen.Width), Math.Min(defaultHeight, virtualScreen.Height));
-            }
-            return centered;
-        }
-
-        #endregion
-
-        #region Design-Time Helpers
-
-        private bool IsInDesignMode()
-        {
-            if (LicenseManager.UsageMode == LicenseUsageMode.Designtime)
-                return true;
-
-            if (DesignMode || (Site != null && Site.DesignMode))
-                return true;
-
-            string processName = Process.GetCurrentProcess().ProcessName;
-            return processName.IndexOf("devenv", StringComparison.OrdinalIgnoreCase) >= 0;
+            return new Rectangle(x, y, width, height);
         }
 
         #endregion
@@ -534,16 +364,26 @@ namespace SimpleScreenRecorder
 
         private void Handle_Window_Drag(object sender, MouseEventArgs e)
         {
-            if (e.Button == MouseButtons.Left)
+            if (_runtimeInitialized && e.Button == MouseButtons.Left)
             {
                 ReleaseCapture();
                 SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
             }
         }
 
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            UpdateSelectedAreaOverlay();
+        }
+
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
-            DisposeSelectedAreaOverlay();
+            if (_runtimeInitialized)
+            {
+                CleanupRecordingForm();
+                DisposeSelectedAreaOverlay();
+            }
             base.OnFormClosed(e);
         }
 

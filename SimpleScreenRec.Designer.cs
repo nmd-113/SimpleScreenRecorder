@@ -1,4 +1,4 @@
-﻿namespace SimpleScreenRecorder
+namespace SimpleScreenRecorder
 {
     partial class ScreenRecorder
     {
@@ -37,10 +37,15 @@
             this.lblQualityValue = new System.Windows.Forms.Label();
             this.exitBtn = new System.Windows.Forms.Button();
             this.hideBtn = new System.Windows.Forms.Button();
+            this.minimizeBtn = new System.Windows.Forms.Button();
             this.appLogo = new System.Windows.Forms.PictureBox();
             this.appName = new System.Windows.Forms.Label();
             this.cbRecordSystemAudio = new System.Windows.Forms.CheckBox();
             this.toolTip = new System.Windows.Forms.ToolTip(this.components);
+            this.hideonrecordChkBox = new System.Windows.Forms.CheckBox();
+            this.countdownChkBox = new System.Windows.Forms.CheckBox();
+            this.comboBoxMonitor = new System.Windows.Forms.ComboBox();
+            this.comboBoxCodec = new System.Windows.Forms.ComboBox();
             this.recordingTimer = new System.Windows.Forms.Timer(this.components);
             this.comboBoxFps = new System.Windows.Forms.ComboBox();
             this.fpsLbl = new System.Windows.Forms.Label();
@@ -53,17 +58,13 @@
             this.startRecordingToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.stopRecordingToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.exitCtxMenu = new System.Windows.Forms.ToolStripMenuItem();
-            this.hideonrecordChkBox = new System.Windows.Forms.CheckBox();
-            this.countdownChkBox = new System.Windows.Forms.CheckBox();
             this.dspLbl = new System.Windows.Forms.Label();
             this.savePathSection = new System.Windows.Forms.GroupBox();
             this.showPath = new System.Windows.Forms.Button();
             this.videoOptionsSection = new System.Windows.Forms.GroupBox();
             this.areaStatusLabel = new System.Windows.Forms.Label();
-            this.comboBoxMonitor = new System.Windows.Forms.ComboBox();
             this.cbrCheck = new System.Windows.Forms.CheckBox();
             this.vbrCheck = new System.Windows.Forms.CheckBox();
-            this.comboBoxCodec = new System.Windows.Forms.ComboBox();
             this.label2 = new System.Windows.Forms.Label();
             this.audioOptionsSection = new System.Windows.Forms.GroupBox();
             this.topBar = new System.Windows.Forms.Panel();
@@ -82,7 +83,7 @@
             this.btnStart.BackColor = System.Drawing.Color.Crimson;
             this.btnStart.FlatAppearance.BorderSize = 0;
             this.btnStart.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnStart.Font = new System.Drawing.Font("JetBrains Mono", 10.35F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnStart.Font = new System.Drawing.Font("Consolas", 10.35F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnStart.ForeColor = System.Drawing.Color.LightGray;
             this.btnStart.Location = new System.Drawing.Point(573, 525);
             this.btnStart.Margin = new System.Windows.Forms.Padding(4);
@@ -99,7 +100,7 @@
             this.btnStop.Enabled = false;
             this.btnStop.FlatAppearance.BorderSize = 0;
             this.btnStop.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnStop.Font = new System.Drawing.Font("JetBrains Mono", 10.35F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnStop.Font = new System.Drawing.Font("Consolas", 10.35F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnStop.ForeColor = System.Drawing.Color.LightGray;
             this.btnStop.Location = new System.Drawing.Point(35, 525);
             this.btnStop.Margin = new System.Windows.Forms.Padding(4);
@@ -113,36 +114,36 @@
             // comboBoxMic
             // 
             this.comboBoxMic.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.comboBoxMic.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.comboBoxMic.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.comboBoxMic.ForeColor = System.Drawing.Color.Black;
             this.comboBoxMic.Location = new System.Drawing.Point(153, 35);
             this.comboBoxMic.Margin = new System.Windows.Forms.Padding(4);
             this.comboBoxMic.Name = "comboBoxMic";
-            this.comboBoxMic.Size = new System.Drawing.Size(395, 25);
+            this.comboBoxMic.Size = new System.Drawing.Size(395, 23);
             this.comboBoxMic.TabIndex = 1;
             // 
             // labelMic
             // 
             this.labelMic.AutoSize = true;
-            this.labelMic.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.labelMic.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.labelMic.ForeColor = System.Drawing.Color.LightGray;
             this.labelMic.Location = new System.Drawing.Point(24, 39);
             this.labelMic.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.labelMic.Name = "labelMic";
-            this.labelMic.Size = new System.Drawing.Size(96, 17);
+            this.labelMic.Size = new System.Drawing.Size(84, 15);
             this.labelMic.TabIndex = 0;
             this.labelMic.Text = "Microphone:";
             // 
             // txtPath
             // 
             this.txtPath.Enabled = false;
-            this.txtPath.Font = new System.Drawing.Font("JetBrains Mono", 10.35F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.txtPath.Font = new System.Drawing.Font("Consolas", 10.35F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.txtPath.ForeColor = System.Drawing.Color.Black;
             this.txtPath.Location = new System.Drawing.Point(24, 35);
             this.txtPath.Margin = new System.Windows.Forms.Padding(4);
             this.txtPath.Name = "txtPath";
             this.txtPath.ReadOnly = true;
-            this.txtPath.Size = new System.Drawing.Size(471, 26);
+            this.txtPath.Size = new System.Drawing.Size(471, 24);
             this.txtPath.TabIndex = 3;
             // 
             // btnBrowse
@@ -152,7 +153,7 @@
             this.btnBrowse.FlatAppearance.MouseDownBackColor = System.Drawing.Color.Turquoise;
             this.btnBrowse.FlatAppearance.MouseOverBackColor = System.Drawing.Color.LightCyan;
             this.btnBrowse.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnBrowse.Font = new System.Drawing.Font("JetBrains Mono", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnBrowse.Font = new System.Drawing.Font("Consolas", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnBrowse.ForeColor = System.Drawing.Color.Black;
             this.btnBrowse.Location = new System.Drawing.Point(511, 33);
             this.btnBrowse.Margin = new System.Windows.Forms.Padding(4);
@@ -166,7 +167,7 @@
             // lblStatus
             // 
             this.lblStatus.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(40)))), ((int)(((byte)(42)))));
-            this.lblStatus.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblStatus.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblStatus.ForeColor = System.Drawing.Color.LightGray;
             this.lblStatus.Location = new System.Drawing.Point(35, 606);
             this.lblStatus.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
@@ -182,7 +183,7 @@
             this.btnSelectArea.BackColor = System.Drawing.Color.SeaGreen;
             this.btnSelectArea.FlatAppearance.BorderSize = 0;
             this.btnSelectArea.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnSelectArea.Font = new System.Drawing.Font("JetBrains Mono", 10.35F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnSelectArea.Font = new System.Drawing.Font("Consolas", 10.35F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnSelectArea.ForeColor = System.Drawing.Color.LightGray;
             this.btnSelectArea.Location = new System.Drawing.Point(338, 123);
             this.btnSelectArea.Margin = new System.Windows.Forms.Padding(4);
@@ -199,7 +200,7 @@
             this.btnClearArea.Enabled = false;
             this.btnClearArea.FlatAppearance.BorderSize = 0;
             this.btnClearArea.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.btnClearArea.Font = new System.Drawing.Font("JetBrains Mono", 10.35F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.btnClearArea.Font = new System.Drawing.Font("Consolas", 10.35F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.btnClearArea.ForeColor = System.Drawing.Color.LightGray;
             this.btnClearArea.Location = new System.Drawing.Point(471, 123);
             this.btnClearArea.Margin = new System.Windows.Forms.Padding(4);
@@ -212,7 +213,7 @@
             // 
             // trackBarQuality
             // 
-            this.trackBarQuality.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.trackBarQuality.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.trackBarQuality.LargeChange = 1;
             this.trackBarQuality.Location = new System.Drawing.Point(24, 79);
             this.trackBarQuality.Margin = new System.Windows.Forms.Padding(4);
@@ -220,19 +221,19 @@
             this.trackBarQuality.Name = "trackBarQuality";
             this.trackBarQuality.Size = new System.Drawing.Size(215, 45);
             this.trackBarQuality.TabIndex = 8;
+            this.toolTip.SetToolTip(this.trackBarQuality, "CBR sets bitrate. VBR sets quality.");
             this.trackBarQuality.Value = 6;
-            this.trackBarQuality.Scroll += new System.EventHandler(this.TrackBarQuality_Scroll);
             // 
             // lblQualityValue
             // 
-            this.lblQualityValue.Font = new System.Drawing.Font("JetBrains Mono", 8.999999F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblQualityValue.Font = new System.Drawing.Font("Consolas", 8.999999F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblQualityValue.ForeColor = System.Drawing.Color.LightGray;
             this.lblQualityValue.Location = new System.Drawing.Point(24, 124);
             this.lblQualityValue.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.lblQualityValue.Name = "lblQualityValue";
             this.lblQualityValue.Size = new System.Drawing.Size(215, 28);
             this.lblQualityValue.TabIndex = 9;
-            this.lblQualityValue.Text = "Quality: Better (16 Mbps)";
+            this.lblQualityValue.Text = "Quality: Level 6 (70%)";
             this.lblQualityValue.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // exitBtn
@@ -241,7 +242,7 @@
             this.exitBtn.FlatAppearance.BorderSize = 0;
             this.exitBtn.FlatAppearance.MouseDownBackColor = System.Drawing.Color.Red;
             this.exitBtn.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.exitBtn.Font = new System.Drawing.Font("JetBrains Mono", 16.39F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.exitBtn.Font = new System.Drawing.Font("Consolas", 16.39F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.exitBtn.ForeColor = System.Drawing.Color.White;
             this.exitBtn.Location = new System.Drawing.Point(752, 2);
             this.exitBtn.Margin = new System.Windows.Forms.Padding(4);
@@ -249,26 +250,46 @@
             this.exitBtn.Size = new System.Drawing.Size(86, 74);
             this.exitBtn.TabIndex = 12;
             this.exitBtn.Text = "🗙";
+            this.toolTip.SetToolTip(this.exitBtn, "Exit");
             this.exitBtn.UseVisualStyleBackColor = false;
             this.exitBtn.Click += new System.EventHandler(this.ExitBtn_Click);
             // 
             // hideBtn
             // 
+            this.hideBtn.AccessibleName = "Hide to tray";
             this.hideBtn.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(22)))), ((int)(((byte)(24)))));
             this.hideBtn.FlatAppearance.BorderSize = 0;
             this.hideBtn.FlatAppearance.MouseDownBackColor = System.Drawing.Color.DimGray;
             this.hideBtn.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.hideBtn.Font = new System.Drawing.Font("JetBrains Mono", 16.39F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.hideBtn.ForeColor = System.Drawing.Color.White;
-            this.hideBtn.Location = new System.Drawing.Point(664, 2);
+            this.hideBtn.Image = global::SimpleScreenRecorder.Properties.Resources.HideToTray;
+            this.hideBtn.Location = new System.Drawing.Point(578, 2);
             this.hideBtn.Margin = new System.Windows.Forms.Padding(4);
             this.hideBtn.Name = "hideBtn";
-            this.hideBtn.Size = new System.Drawing.Size(86, 74);
+            this.hideBtn.Size = new System.Drawing.Size(84, 74);
             this.hideBtn.TabIndex = 13;
-            this.hideBtn.Text = "—";
+            this.toolTip.SetToolTip(this.hideBtn, "Hide to tray");
             this.hideBtn.UseVisualStyleBackColor = false;
             this.hideBtn.Click += new System.EventHandler(this.HideBtn_Click);
             // 
+            // minimizeBtn
+            //
+            this.minimizeBtn.AccessibleName = "Minimize";
+            this.minimizeBtn.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(22)))), ((int)(((byte)(24)))));
+            this.minimizeBtn.FlatAppearance.BorderSize = 0;
+            this.minimizeBtn.FlatAppearance.MouseDownBackColor = System.Drawing.Color.DimGray;
+            this.minimizeBtn.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.minimizeBtn.ForeColor = System.Drawing.Color.White;
+            this.minimizeBtn.Image = global::SimpleScreenRecorder.Properties.Resources.Minimize;
+            this.minimizeBtn.Location = new System.Drawing.Point(664, 2);
+            this.minimizeBtn.Margin = new System.Windows.Forms.Padding(4);
+            this.minimizeBtn.Name = "minimizeBtn";
+            this.minimizeBtn.Size = new System.Drawing.Size(86, 74);
+            this.minimizeBtn.TabIndex = 33;
+            this.toolTip.SetToolTip(this.minimizeBtn, "Minimize to taskbar and tray");
+            this.minimizeBtn.UseVisualStyleBackColor = false;
+            this.minimizeBtn.Click += new System.EventHandler(this.MinimizeBtn_Click);
+            //
             // appLogo
             // 
             this.appLogo.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(22)))), ((int)(((byte)(24)))));
@@ -285,12 +306,12 @@
             // appName
             // 
             this.appName.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(22)))), ((int)(((byte)(24)))));
-            this.appName.Font = new System.Drawing.Font("JetBrains Mono", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.appName.Font = new System.Drawing.Font("Consolas", 12F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.appName.ForeColor = System.Drawing.Color.Silver;
             this.appName.Location = new System.Drawing.Point(88, 17);
             this.appName.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.appName.Name = "appName";
-            this.appName.Size = new System.Drawing.Size(546, 22);
+            this.appName.Size = new System.Drawing.Size(475, 22);
             this.appName.TabIndex = 15;
             this.appName.Text = "Simple Screen Recorder";
             this.appName.MouseDown += new System.Windows.Forms.MouseEventHandler(this.Handle_Window_Drag);
@@ -302,20 +323,71 @@
             this.cbRecordSystemAudio.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
             this.cbRecordSystemAudio.Checked = true;
             this.cbRecordSystemAudio.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.cbRecordSystemAudio.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.cbRecordSystemAudio.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.cbRecordSystemAudio.ForeColor = System.Drawing.Color.LightGray;
-            this.cbRecordSystemAudio.Location = new System.Drawing.Point(598, 37);
+            this.cbRecordSystemAudio.Location = new System.Drawing.Point(612, 37);
             this.cbRecordSystemAudio.Margin = new System.Windows.Forms.Padding(4);
             this.cbRecordSystemAudio.Name = "cbRecordSystemAudio";
             this.cbRecordSystemAudio.RightToLeft = System.Windows.Forms.RightToLeft.No;
-            this.cbRecordSystemAudio.Size = new System.Drawing.Size(131, 21);
+            this.cbRecordSystemAudio.Size = new System.Drawing.Size(117, 19);
             this.cbRecordSystemAudio.TabIndex = 16;
             this.cbRecordSystemAudio.Text = "Windows Audio";
             this.cbRecordSystemAudio.UseVisualStyleBackColor = true;
             // 
-            // toolTip
+            // hideonrecordChkBox
+            //
+            this.hideonrecordChkBox.AutoSize = true;
+            this.hideonrecordChkBox.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
+            this.hideonrecordChkBox.ForeColor = System.Drawing.Color.LightGray;
+            this.hideonrecordChkBox.Location = new System.Drawing.Point(413, 540);
+            this.hideonrecordChkBox.Margin = new System.Windows.Forms.Padding(4);
+            this.hideonrecordChkBox.Name = "hideonrecordChkBox";
+            this.hideonrecordChkBox.Size = new System.Drawing.Size(124, 19);
+            this.hideonrecordChkBox.TabIndex = 20;
+            this.hideonrecordChkBox.Text = "Hide on record";
+            this.toolTip.SetToolTip(this.hideonrecordChkBox, "Hide to tray on start");
+            this.hideonrecordChkBox.UseVisualStyleBackColor = true;
+            //
+            // countdownChkBox
+            //
+            this.countdownChkBox.AutoSize = true;
+            this.countdownChkBox.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
+            this.countdownChkBox.ForeColor = System.Drawing.Color.LightGray;
+            this.countdownChkBox.Location = new System.Drawing.Point(300, 540);
+            this.countdownChkBox.Margin = new System.Windows.Forms.Padding(4);
+            this.countdownChkBox.Name = "countdownChkBox";
+            this.countdownChkBox.Size = new System.Drawing.Size(89, 19);
+            this.countdownChkBox.TabIndex = 21;
+            this.countdownChkBox.Text = "Countdown";
+            this.toolTip.SetToolTip(this.countdownChkBox, "3-second delay");
+            this.countdownChkBox.UseVisualStyleBackColor = true;
+            //
+            // comboBoxMonitor
             // 
-            this.toolTip.IsBalloon = true;
+            this.comboBoxMonitor.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.comboBoxMonitor.Font = new System.Drawing.Font("Consolas", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.comboBoxMonitor.ForeColor = System.Drawing.Color.Black;
+            this.comboBoxMonitor.Location = new System.Drawing.Point(338, 77);
+            this.comboBoxMonitor.Margin = new System.Windows.Forms.Padding(4);
+            this.comboBoxMonitor.Name = "comboBoxMonitor";
+            this.comboBoxMonitor.Size = new System.Drawing.Size(210, 23);
+            this.comboBoxMonitor.TabIndex = 27;
+            this.toolTip.SetToolTip(this.comboBoxMonitor, "Used when no area is selected");
+            //
+            // comboBoxCodec
+            //
+            this.comboBoxCodec.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+            this.comboBoxCodec.Font = new System.Drawing.Font("Consolas", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.comboBoxCodec.ForeColor = System.Drawing.Color.Black;
+            this.comboBoxCodec.Items.AddRange(new object[] {
+            "H.264 (AVC)",
+            "H.265 (HEVC)"});
+            this.comboBoxCodec.Location = new System.Drawing.Point(91, 33);
+            this.comboBoxCodec.Margin = new System.Windows.Forms.Padding(4);
+            this.comboBoxCodec.Name = "comboBoxCodec";
+            this.comboBoxCodec.Size = new System.Drawing.Size(151, 23);
+            this.comboBoxCodec.TabIndex = 25;
+            this.toolTip.SetToolTip(this.comboBoxCodec, "H.265 requires a compatible encoder");
             // 
             // recordingTimer
             // 
@@ -325,7 +397,7 @@
             // comboBoxFps
             // 
             this.comboBoxFps.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.comboBoxFps.Font = new System.Drawing.Font("JetBrains Mono", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.comboBoxFps.Font = new System.Drawing.Font("Consolas", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.comboBoxFps.ForeColor = System.Drawing.Color.Black;
             this.comboBoxFps.FormattingEnabled = true;
             this.comboBoxFps.Items.AddRange(new object[] {
@@ -336,32 +408,32 @@
             this.comboBoxFps.Location = new System.Drawing.Point(338, 33);
             this.comboBoxFps.Margin = new System.Windows.Forms.Padding(4);
             this.comboBoxFps.Name = "comboBoxFps";
-            this.comboBoxFps.Size = new System.Drawing.Size(210, 25);
+            this.comboBoxFps.Size = new System.Drawing.Size(210, 23);
             this.comboBoxFps.TabIndex = 17;
             // 
             // fpsLbl
             // 
             this.fpsLbl.AutoSize = true;
-            this.fpsLbl.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.fpsLbl.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.fpsLbl.ForeColor = System.Drawing.Color.LightGray;
             this.fpsLbl.Location = new System.Drawing.Point(289, 37);
             this.fpsLbl.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.fpsLbl.Name = "fpsLbl";
-            this.fpsLbl.Size = new System.Drawing.Size(40, 17);
+            this.fpsLbl.Size = new System.Drawing.Size(35, 15);
             this.fpsLbl.TabIndex = 18;
             this.fpsLbl.Text = "FPS:";
             // 
             // appverLbl
             // 
             this.appverLbl.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(20)))), ((int)(((byte)(22)))), ((int)(((byte)(24)))));
-            this.appverLbl.Font = new System.Drawing.Font("JetBrains Mono", 8.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.appverLbl.Font = new System.Drawing.Font("Consolas", 8.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.appverLbl.ForeColor = System.Drawing.Color.Gray;
             this.appverLbl.Location = new System.Drawing.Point(90, 41);
             this.appverLbl.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.appverLbl.Name = "appverLbl";
-            this.appverLbl.Size = new System.Drawing.Size(543, 18);
+            this.appverLbl.Size = new System.Drawing.Size(473, 18);
             this.appverLbl.TabIndex = 19;
-            this.appverLbl.Text = "by NaeTech  |  v1.1.0.4";
+            this.appverLbl.Text = "by NaeTech  |  v1.1.0.5";
             this.appverLbl.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.appverLbl.MouseDown += new System.Windows.Forms.MouseEventHandler(this.Handle_Window_Drag);
             // 
@@ -374,7 +446,7 @@
             // 
             // contextMenuStrip
             // 
-            this.contextMenuStrip.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.contextMenuStrip.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.contextMenuStrip.ImageScalingSize = new System.Drawing.Size(24, 24);
             this.contextMenuStrip.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.showCtxMenu,
@@ -384,19 +456,19 @@
             this.stopRecordingToolStripMenuItem,
             this.exitCtxMenu});
             this.contextMenuStrip.Name = "contextMenuStrip1";
-            this.contextMenuStrip.Size = new System.Drawing.Size(253, 136);
+            this.contextMenuStrip.Size = new System.Drawing.Size(229, 136);
             // 
             // showCtxMenu
             // 
             this.showCtxMenu.Name = "showCtxMenu";
-            this.showCtxMenu.Size = new System.Drawing.Size(252, 22);
+            this.showCtxMenu.Size = new System.Drawing.Size(228, 22);
             this.showCtxMenu.Text = "Show";
             this.showCtxMenu.Click += new System.EventHandler(this.ShowCtxMenu_Click);
             // 
             // showRecordingsToolStripMenuItem
             // 
             this.showRecordingsToolStripMenuItem.Name = "showRecordingsToolStripMenuItem";
-            this.showRecordingsToolStripMenuItem.Size = new System.Drawing.Size(252, 22);
+            this.showRecordingsToolStripMenuItem.Size = new System.Drawing.Size(228, 22);
             this.showRecordingsToolStripMenuItem.Text = "Open Recordings Folder";
             this.showRecordingsToolStripMenuItem.Click += new System.EventHandler(this.ShowRecordingsToolStripMenuItem_Click);
             // 
@@ -404,14 +476,14 @@
             // 
             this.openLastRecordingToolStripMenuItem.Enabled = false;
             this.openLastRecordingToolStripMenuItem.Name = "openLastRecordingToolStripMenuItem";
-            this.openLastRecordingToolStripMenuItem.Size = new System.Drawing.Size(252, 22);
+            this.openLastRecordingToolStripMenuItem.Size = new System.Drawing.Size(228, 22);
             this.openLastRecordingToolStripMenuItem.Text = "Open Last Recording";
             this.openLastRecordingToolStripMenuItem.Click += new System.EventHandler(this.OpenLastRecordingToolStripMenuItem_Click);
             // 
             // startRecordingToolStripMenuItem
             // 
             this.startRecordingToolStripMenuItem.Name = "startRecordingToolStripMenuItem";
-            this.startRecordingToolStripMenuItem.Size = new System.Drawing.Size(252, 22);
+            this.startRecordingToolStripMenuItem.Size = new System.Drawing.Size(228, 22);
             this.startRecordingToolStripMenuItem.Text = "Start Recording";
             this.startRecordingToolStripMenuItem.Click += new System.EventHandler(this.StartRecordingToolStripMenuItem_Click);
             // 
@@ -419,52 +491,26 @@
             // 
             this.stopRecordingToolStripMenuItem.Enabled = false;
             this.stopRecordingToolStripMenuItem.Name = "stopRecordingToolStripMenuItem";
-            this.stopRecordingToolStripMenuItem.Size = new System.Drawing.Size(252, 22);
+            this.stopRecordingToolStripMenuItem.Size = new System.Drawing.Size(228, 22);
             this.stopRecordingToolStripMenuItem.Text = "Stop Recording";
             this.stopRecordingToolStripMenuItem.Click += new System.EventHandler(this.StopRecordingToolStripMenuItem_Click);
             // 
             // exitCtxMenu
             // 
             this.exitCtxMenu.Name = "exitCtxMenu";
-            this.exitCtxMenu.Size = new System.Drawing.Size(252, 22);
+            this.exitCtxMenu.Size = new System.Drawing.Size(228, 22);
             this.exitCtxMenu.Text = "Exit";
             this.exitCtxMenu.Click += new System.EventHandler(this.ExitCtxMenu_Click);
-            // 
-            // hideonrecordChkBox
-            // 
-            this.hideonrecordChkBox.AutoSize = true;
-            this.hideonrecordChkBox.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.hideonrecordChkBox.ForeColor = System.Drawing.Color.LightGray;
-            this.hideonrecordChkBox.Location = new System.Drawing.Point(441, 540);
-            this.hideonrecordChkBox.Margin = new System.Windows.Forms.Padding(4);
-            this.hideonrecordChkBox.Name = "hideonrecordChkBox";
-            this.hideonrecordChkBox.Size = new System.Drawing.Size(99, 21);
-            this.hideonrecordChkBox.TabIndex = 20;
-            this.hideonrecordChkBox.Text = "Auto-Hide";
-            this.hideonrecordChkBox.UseVisualStyleBackColor = true;
-            // 
-            // countdownChkBox
-            // 
-            this.countdownChkBox.AutoSize = true;
-            this.countdownChkBox.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.countdownChkBox.ForeColor = System.Drawing.Color.LightGray;
-            this.countdownChkBox.Location = new System.Drawing.Point(305, 540);
-            this.countdownChkBox.Margin = new System.Windows.Forms.Padding(4);
-            this.countdownChkBox.Name = "countdownChkBox";
-            this.countdownChkBox.Size = new System.Drawing.Size(99, 21);
-            this.countdownChkBox.TabIndex = 21;
-            this.countdownChkBox.Text = "Countdown";
-            this.countdownChkBox.UseVisualStyleBackColor = true;
             // 
             // dspLbl
             // 
             this.dspLbl.AutoSize = true;
-            this.dspLbl.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.dspLbl.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.dspLbl.ForeColor = System.Drawing.Color.LightGray;
             this.dspLbl.Location = new System.Drawing.Point(257, 81);
             this.dspLbl.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.dspLbl.Name = "dspLbl";
-            this.dspLbl.Size = new System.Drawing.Size(72, 17);
+            this.dspLbl.Size = new System.Drawing.Size(63, 15);
             this.dspLbl.TabIndex = 22;
             this.dspLbl.Text = "Display:";
             // 
@@ -473,7 +519,7 @@
             this.savePathSection.Controls.Add(this.showPath);
             this.savePathSection.Controls.Add(this.txtPath);
             this.savePathSection.Controls.Add(this.btnBrowse);
-            this.savePathSection.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.savePathSection.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.savePathSection.ForeColor = System.Drawing.Color.LightGray;
             this.savePathSection.Location = new System.Drawing.Point(35, 408);
             this.savePathSection.Margin = new System.Windows.Forms.Padding(4);
@@ -491,7 +537,7 @@
             this.showPath.FlatAppearance.MouseDownBackColor = System.Drawing.Color.White;
             this.showPath.FlatAppearance.MouseOverBackColor = System.Drawing.Color.Aquamarine;
             this.showPath.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
-            this.showPath.Font = new System.Drawing.Font("JetBrains Mono", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.showPath.Font = new System.Drawing.Font("Consolas", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.showPath.ForeColor = System.Drawing.Color.Black;
             this.showPath.Location = new System.Drawing.Point(636, 33);
             this.showPath.Margin = new System.Windows.Forms.Padding(4);
@@ -517,7 +563,7 @@
             this.videoOptionsSection.Controls.Add(this.dspLbl);
             this.videoOptionsSection.Controls.Add(this.fpsLbl);
             this.videoOptionsSection.Controls.Add(this.comboBoxFps);
-            this.videoOptionsSection.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.videoOptionsSection.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.videoOptionsSection.ForeColor = System.Drawing.Color.LightGray;
             this.videoOptionsSection.Location = new System.Drawing.Point(35, 212);
             this.videoOptionsSection.Margin = new System.Windows.Forms.Padding(4);
@@ -532,42 +578,30 @@
             // 
             this.areaStatusLabel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right)));
             this.areaStatusLabel.AutoSize = true;
-            this.areaStatusLabel.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.areaStatusLabel.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.areaStatusLabel.ForeColor = System.Drawing.Color.DimGray;
             this.areaStatusLabel.Location = new System.Drawing.Point(577, 130);
             this.areaStatusLabel.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.areaStatusLabel.Name = "areaStatusLabel";
-            this.areaStatusLabel.Size = new System.Drawing.Size(152, 17);
+            this.areaStatusLabel.Size = new System.Drawing.Size(133, 15);
             this.areaStatusLabel.TabIndex = 29;
             this.areaStatusLabel.Text = "Area: Full Display";
-            // 
-            // comboBoxMonitor
-            // 
-            this.comboBoxMonitor.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.comboBoxMonitor.Font = new System.Drawing.Font("JetBrains Mono", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.comboBoxMonitor.ForeColor = System.Drawing.Color.Black;
-            this.comboBoxMonitor.Location = new System.Drawing.Point(338, 77);
-            this.comboBoxMonitor.Margin = new System.Windows.Forms.Padding(4);
-            this.comboBoxMonitor.Name = "comboBoxMonitor";
-            this.comboBoxMonitor.Size = new System.Drawing.Size(210, 25);
-            this.comboBoxMonitor.TabIndex = 27;
             // 
             // cbrCheck
             // 
             this.cbrCheck.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
             this.cbrCheck.AutoSize = true;
             this.cbrCheck.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
-            this.cbrCheck.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.cbrCheck.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.cbrCheck.ForeColor = System.Drawing.Color.LightGray;
-            this.cbrCheck.Location = new System.Drawing.Point(574, 79);
+            this.cbrCheck.Location = new System.Drawing.Point(591, 79);
             this.cbrCheck.Margin = new System.Windows.Forms.Padding(4);
             this.cbrCheck.Name = "cbrCheck";
             this.cbrCheck.RightToLeft = System.Windows.Forms.RightToLeft.No;
-            this.cbrCheck.Size = new System.Drawing.Size(155, 21);
+            this.cbrCheck.Size = new System.Drawing.Size(138, 19);
             this.cbrCheck.TabIndex = 26;
             this.cbrCheck.Text = "Constant Bitrate";
             this.cbrCheck.UseVisualStyleBackColor = true;
-            this.cbrCheck.CheckedChanged += new System.EventHandler(this.CbrCheck_CheckedChanged);
             // 
             // vbrCheck
             // 
@@ -576,41 +610,26 @@
             this.vbrCheck.CheckAlign = System.Drawing.ContentAlignment.MiddleRight;
             this.vbrCheck.Checked = true;
             this.vbrCheck.CheckState = System.Windows.Forms.CheckState.Checked;
-            this.vbrCheck.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.vbrCheck.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.vbrCheck.ForeColor = System.Drawing.Color.LightGray;
-            this.vbrCheck.Location = new System.Drawing.Point(574, 35);
+            this.vbrCheck.Location = new System.Drawing.Point(591, 35);
             this.vbrCheck.Margin = new System.Windows.Forms.Padding(4);
             this.vbrCheck.Name = "vbrCheck";
             this.vbrCheck.RightToLeft = System.Windows.Forms.RightToLeft.No;
-            this.vbrCheck.Size = new System.Drawing.Size(155, 21);
+            this.vbrCheck.Size = new System.Drawing.Size(138, 19);
             this.vbrCheck.TabIndex = 17;
             this.vbrCheck.Text = "Variable Bitrate";
             this.vbrCheck.UseVisualStyleBackColor = true;
-            this.vbrCheck.CheckedChanged += new System.EventHandler(this.VbrCheck_CheckedChanged);
-            // 
-            // comboBoxCodec
-            // 
-            this.comboBoxCodec.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.comboBoxCodec.Font = new System.Drawing.Font("JetBrains Mono", 9.49F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
-            this.comboBoxCodec.ForeColor = System.Drawing.Color.Black;
-            this.comboBoxCodec.Items.AddRange(new object[] {
-            "H.264 (AVC)",
-            "H.265 (HEVC)"});
-            this.comboBoxCodec.Location = new System.Drawing.Point(91, 33);
-            this.comboBoxCodec.Margin = new System.Windows.Forms.Padding(4);
-            this.comboBoxCodec.Name = "comboBoxCodec";
-            this.comboBoxCodec.Size = new System.Drawing.Size(151, 25);
-            this.comboBoxCodec.TabIndex = 25;
             // 
             // label2
             // 
             this.label2.AutoSize = true;
-            this.label2.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.label2.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.label2.ForeColor = System.Drawing.Color.LightGray;
             this.label2.Location = new System.Drawing.Point(24, 37);
             this.label2.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
             this.label2.Name = "label2";
-            this.label2.Size = new System.Drawing.Size(56, 17);
+            this.label2.Size = new System.Drawing.Size(49, 15);
             this.label2.TabIndex = 23;
             this.label2.Text = "Codec:";
             // 
@@ -619,7 +638,7 @@
             this.audioOptionsSection.Controls.Add(this.cbRecordSystemAudio);
             this.audioOptionsSection.Controls.Add(this.labelMic);
             this.audioOptionsSection.Controls.Add(this.comboBoxMic);
-            this.audioOptionsSection.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.audioOptionsSection.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.audioOptionsSection.ForeColor = System.Drawing.Color.LightGray;
             this.audioOptionsSection.Location = new System.Drawing.Point(35, 104);
             this.audioOptionsSection.Margin = new System.Windows.Forms.Padding(4);
@@ -644,7 +663,7 @@
             // lblRecordingTimer
             // 
             this.lblRecordingTimer.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(38)))), ((int)(((byte)(40)))), ((int)(((byte)(42)))));
-            this.lblRecordingTimer.Font = new System.Drawing.Font("JetBrains Mono", 13F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.lblRecordingTimer.Font = new System.Drawing.Font("Consolas", 13F, System.Drawing.FontStyle.Bold, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.lblRecordingTimer.ForeColor = System.Drawing.Color.DarkGray;
             this.lblRecordingTimer.Location = new System.Drawing.Point(573, 606);
             this.lblRecordingTimer.Margin = new System.Windows.Forms.Padding(4, 0, 4, 0);
@@ -664,6 +683,7 @@
             this.BackgroundImageLayout = System.Windows.Forms.ImageLayout.Stretch;
             this.ClientSize = new System.Drawing.Size(840, 678);
             this.Controls.Add(this.hideBtn);
+            this.Controls.Add(this.minimizeBtn);
             this.Controls.Add(this.exitBtn);
             this.Controls.Add(this.appLogo);
             this.Controls.Add(this.videoOptionsSection);
@@ -678,7 +698,7 @@
             this.Controls.Add(this.appName);
             this.Controls.Add(this.topBar);
             this.DoubleBuffered = true;
-            this.Font = new System.Drawing.Font("JetBrains Mono", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
+            this.Font = new System.Drawing.Font("Consolas", 9.5F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.None;
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
             this.KeyPreview = true;
@@ -688,7 +708,6 @@
             this.Padding = new System.Windows.Forms.Padding(8);
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
             this.Text = "Screen Recorder by NaeTech";
-            this.FormClosing += new System.Windows.Forms.FormClosingEventHandler(this.ScreenRecorder_FormClosing);
             this.MouseDown += new System.Windows.Forms.MouseEventHandler(this.Handle_Window_Drag);
             ((System.ComponentModel.ISupportInitialize)(this.trackBarQuality)).EndInit();
             ((System.ComponentModel.ISupportInitialize)(this.appLogo)).EndInit();
@@ -709,6 +728,7 @@
         private System.Windows.Forms.Label lblQualityValue;
         private System.Windows.Forms.Button exitBtn;
         private System.Windows.Forms.Button hideBtn;
+        private System.Windows.Forms.Button minimizeBtn;
         private System.Windows.Forms.PictureBox appLogo;
         private System.Windows.Forms.Label appName;
         private System.Windows.Forms.CheckBox cbRecordSystemAudio;
