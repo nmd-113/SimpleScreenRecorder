@@ -82,6 +82,7 @@
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="EmbeddedFont.cs" />
+    <Compile Include="FluentControls.cs" />
     <Compile Include="FormParts\SimpleScreenRec.AudioDiagnostics.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -100,6 +101,10 @@
     <Compile Include="FormParts\SimpleScreenRec.Recording.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormParts\SimpleScreenRec.Output.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="VideoEncoderDiscovery.cs" />
     <Compile Include="FormParts\SimpleScreenRec.RecordingFile.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -166,7 +171,6 @@
     <EmbeddedResource Include="Resources\JetBrainsMono-OFL.txt">
       <LogicalName>SimpleScreenRecorder.Resources.JetBrainsMono-OFL.txt</LogicalName>
     </EmbeddedResource>
-    <None Include="Resources\border.png" />
     <None Include="Resources\hide-to-tray.png" />
     <None Include="Resources\minimize.png" />
     <None Include="app.manifest" />

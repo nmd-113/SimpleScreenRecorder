@@ -1,0 +1,1120 @@
+diff --git a/ScreenRecorderLib/Callback.h b/ScreenRecorderLib/Callback.h
+index 8db9e99..602769b 100644
+--- a/ScreenRecorderLib/Callback.h
++++ b/ScreenRecorderLib/Callback.h
+@@ -41,6 +41,7 @@ namespace ScreenRecorderLib {
+ 	public ref class RecordingStatusEventArgs :System::EventArgs {
+ 	public:
+ 		property RecorderStatus Status;
++		property String^ ActiveVideoEncoderName;
+ 		RecordingStatusEventArgs(RecorderStatus status) {
+ 			Status = status;
+ 		}
+diff --git a/ScreenRecorderLib/Options.h b/ScreenRecorderLib/Options.h
+index 52e77a2..d5b37b6 100644
+--- a/ScreenRecorderLib/Options.h
++++ b/ScreenRecorderLib/Options.h
+@@ -209,6 +209,13 @@ namespace ScreenRecorderLib {
+ 		}
+ 	};
+ 
++	public ref class VideoEncoderSelection sealed {
++	public:
++		property Guid Clsid;
++		property Nullable<Int64> AdapterLuid;
++		property String^ HardwareUrl;
++	};
++
+ 	public ref class VideoEncoderOptions : public INotifyPropertyChanged {
+ 	private:
+ 		int _framerate;
+@@ -222,6 +229,13 @@ namespace ScreenRecorderLib {
+ 		bool _isFragmentedMp4Enabled;
+ 		IVideoEncoder^ _encoder = gcnew H264VideoEncoder();
+ 	public:
++		// A null class ID keeps automatic selection. A null adapter requests a software encoder.
++		property Nullable<Guid> EncoderClsid;
++		property Nullable<Int64> EncoderAdapterLuid;
++		property String^ EncoderHardwareUrl;
++		// Attempt these candidates in order when no explicit encoder was specified.
++		property System::Collections::Generic::IReadOnlyList<VideoEncoderSelection^>^ EncoderCandidates;
++
+ 		VideoEncoderOptions() {
+ 			Framerate = 30;
+ 			Quality = 70;
+diff --git a/ScreenRecorderLib/Recorder.cpp b/ScreenRecorderLib/Recorder.cpp
+index 1412c67..9e3a684 100644
+--- a/ScreenRecorderLib/Recorder.cpp
++++ b/ScreenRecorderLib/Recorder.cpp
+@@ -18,6 +18,20 @@ Recorder::Recorder(RecorderOptions^ options)
+ 	SetOptions(options);
+ }
+ 
++static SELECTED_VIDEO_ENCODER ToNativeEncoder(Guid clsid, Nullable<Int64> adapterLuid, String^ hardwareUrl)
++{
++	SELECTED_VIDEO_ENCODER selection;
++	auto clsidText = msclr::interop::marshal_as<std::wstring>(clsid.ToString("B"));
++	IIDFromString(clsidText.c_str(), &selection.Clsid);
++	if (adapterLuid.HasValue) {
++		selection.Adapter = adapterLuid.Value;
++	}
++	if (hardwareUrl != nullptr) {
++		selection.HardwareUrl = msclr::interop::marshal_as<std::wstring>(hardwareUrl);
++	}
++	return selection;
++}
++
+ void Recorder::SetOptions(RecorderOptions^ options) {
+ 	if (options && m_Rec && !m_Rec->IsRecording()) {
+ 		if (options->VideoEncoderOptions) {
+@@ -49,6 +63,19 @@ void Recorder::SetOptions(RecorderOptions^ options) {
+ 			encoderOptions->SetFastStartEnabled(options->VideoEncoderOptions->IsMp4FastStartEnabled);
+ 			encoderOptions->SetHardwareEncodingEnabled(options->VideoEncoderOptions->IsHardwareEncodingEnabled);
+ 			encoderOptions->SetFragmentedMp4Enabled(options->VideoEncoderOptions->IsFragmentedMp4Enabled);
++			if (options->VideoEncoderOptions->EncoderClsid.HasValue) {
++				auto video = options->VideoEncoderOptions;
++				encoderOptions->EncoderCandidates.push_back(ToNativeEncoder(video->EncoderClsid.Value,
++					video->EncoderAdapterLuid, video->EncoderHardwareUrl));
++			}
++			else if (options->VideoEncoderOptions->EncoderCandidates != nullptr) {
++				for each (VideoEncoderSelection^ candidate in options->VideoEncoderOptions->EncoderCandidates) {
++					if (candidate != nullptr) {
++						encoderOptions->EncoderCandidates.push_back(ToNativeEncoder(candidate->Clsid,
++							candidate->AdapterLuid, candidate->HardwareUrl));
++					}
++				}
++			}
+ 			m_Rec->SetEncoderOptions(encoderOptions);
+ 		}
+ 		if (options->SnapshotOptions) {
+@@ -1068,11 +1095,15 @@ void Recorder::EventFailed(std::wstring error, std::wstring path)
+ 	ReleaseResources();
+ 	OnRecordingFailed(this, gcnew RecordingFailedEventArgs(gcnew String(error.c_str()), gcnew String(path.c_str())));
+ }
+-void Recorder::EventStatusChanged(int status)
++void Recorder::EventStatusChanged(int status, IntPtr activeEncoderName)
+ {
+ 	RecorderStatus recorderStatus = (RecorderStatus)status;
+ 	Status = recorderStatus;
+-	OnStatusChanged(this, gcnew RecordingStatusEventArgs(recorderStatus));
++	auto args = gcnew RecordingStatusEventArgs(recorderStatus);
++	if (activeEncoderName != IntPtr::Zero) {
++		args->ActiveVideoEncoderName = Marshal::PtrToStringUni(activeEncoderName);
++	}
++	OnStatusChanged(this, args);
+ }
+ 
+ void ScreenRecorderLib::Recorder::EventSnapshotCreated(std::wstring str)
+diff --git a/ScreenRecorderLib/Recorder.h b/ScreenRecorderLib/Recorder.h
+index d637fc4..31273ec 100644
+--- a/ScreenRecorderLib/Recorder.h
++++ b/ScreenRecorderLib/Recorder.h
+@@ -17,7 +17,7 @@ using namespace System::Runtime::InteropServices;
+ using namespace System::Collections::Generic;
+ using namespace System::ComponentModel;
+ 
+-delegate void InternalStatusCallbackDelegate(int status);
++delegate void InternalStatusCallbackDelegate(int status, IntPtr activeEncoderName);
+ delegate void InternalCompletionCallbackDelegate(std::wstring path, nlohmann::fifo_map<std::wstring, int>);
+ delegate void InternalErrorCallbackDelegate(std::wstring error, std::wstring path);
+ delegate void InternalSnapshotCallbackDelegate(std::wstring path);
+@@ -62,7 +62,7 @@ namespace ScreenRecorderLib {
+ 		void CreateFrameNumberCallback();
+ 		void EventComplete(std::wstring path, nlohmann::fifo_map<std::wstring, int> delays);
+ 		void EventFailed(std::wstring error, std::wstring path);
+-		void EventStatusChanged(int status);
++		void EventStatusChanged(int status, IntPtr activeEncoderName);
+ 		void EventSnapshotCreated(std::wstring str);
+ 		void FrameNumberChanged(int newFrameNumber, INT64 timestamp, FRAME_BITMAP_DATA* data);
+ 		void SetupCallbacks();
+diff --git a/ScreenRecorderLibNative/CMFSinkWriterCallback.h b/ScreenRecorderLibNative/CMFSinkWriterCallback.h
+index 165d9fd..9e9407d 100644
+--- a/ScreenRecorderLibNative/CMFSinkWriterCallback.h
++++ b/ScreenRecorderLibNative/CMFSinkWriterCallback.h
+@@ -13,9 +13,11 @@ public:
+ 	virtual ~CMFSinkWriterCallback()
+ 	{
+ 	}
++	HRESULT GetFinalizeResult() { return InterlockedCompareExchange(&m_finalizeResult, 0, 0); }
+ 	// IMFSinkWriterCallback methods
+ 	STDMETHODIMP OnFinalize(HRESULT hrStatus) {
+ 		LOG_DEBUG(L"CMFSinkWriterCallback::OnFinalize");
++		InterlockedExchange(&m_finalizeResult, hrStatus);
+ 		if (m_hFinalizeEvent != NULL) {
+ 			SetEvent(m_hFinalizeEvent);
+ 		}
+@@ -53,6 +55,7 @@ public:
+ 
+ private:
+ 	volatile long m_nRefCount;
++	volatile LONG m_finalizeResult = E_UNEXPECTED;
+ 	HANDLE m_hFinalizeEvent;
+ 	HANDLE m_hMarkerEvent;
+ };
+\ No newline at end of file
+diff --git a/ScreenRecorderLibNative/CommonTypes.h b/ScreenRecorderLibNative/CommonTypes.h
+index 54081ac..8671c41 100644
+--- a/ScreenRecorderLibNative/CommonTypes.h
++++ b/ScreenRecorderLibNative/CommonTypes.h
+@@ -534,6 +534,12 @@ public:
+ 	std::optional<SIZE> GetVideoFramePreviewSize() { return m_VideoFramePreviewSize; }
+ };
+ 
++struct SELECTED_VIDEO_ENCODER {
++	GUID Clsid = GUID_NULL;
++	std::optional<INT64> Adapter;
++	std::wstring HardwareUrl;
++};
++
+ struct ENCODER_OPTIONS abstract {
+ protected:
+ #pragma region Format constants
+@@ -550,6 +556,8 @@ protected:
+ 	UINT32 m_VideoBitrateControlMode = eAVEncCommonRateControlMode_Quality;
+ 	UINT32 m_EncoderProfile = eAVEncH264VProfile_High;
+ public:
++	std::vector<SELECTED_VIDEO_ENCODER> EncoderCandidates;
++
+ 	void SetVideoFps(UINT32 fps) { m_VideoFps = fps; }
+ 	void SetVideoBitrate(UINT32 bitrate) { m_VideoBitrate = bitrate; }
+ 	void SetVideoQuality(UINT32 quality) { m_VideoQuality = quality; }
+diff --git a/ScreenRecorderLibNative/OutputManager.cpp b/ScreenRecorderLibNative/OutputManager.cpp
+index 408cb90..7a8d37a 100644
+--- a/ScreenRecorderLibNative/OutputManager.cpp
++++ b/ScreenRecorderLibNative/OutputManager.cpp
+@@ -52,6 +52,10 @@ HRESULT OutputManager::Initialize(
+ 	EnterCriticalSection(&m_CriticalSection);
+ 	LeaveCriticalSectionOnExit leaveOnExit(&m_CriticalSection);
+ 
++	// Existing encoder resources still reference the old capture device.
++	if (m_SelectedEncoder) {
++		return DXGI_ERROR_DEVICE_REMOVED;
++	}
+ 	m_DeviceContext = pDeviceContext;
+ 	m_Device = pDevice;
+ 	m_EncoderOptions = pEncoderOptions;
+@@ -94,19 +98,8 @@ HRESULT OutputManager::BeginRecording(_In_ std::wstring outputPath, _In_ SIZE vi
+ 		if (m_FinalizeEvent) {
+ 			m_CallBack.Attach(new (std::nothrow)CMFSinkWriterCallback(m_FinalizeEvent, nullptr));
+ 		}
+-		CComPtr<IStream> pStream = nullptr;
+-		HRESULT hr = SHCreateStreamOnFileEx(
+-			outputPath.c_str(),
+-			STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+-			FILE_ATTRIBUTE_NORMAL,
+-			TRUE,
+-			nullptr,
+-			&pStream
+-		);
+ 		RECT inputMediaFrameRect = RECT{ 0,0,videoOutputFrameSize.cx,videoOutputFrameSize.cy };
+-		CComPtr<IMFByteStream> mfByteStream = nullptr;
+-		RETURN_ON_BAD_HR(hr = MFCreateMFByteStreamOnStream(pStream, &mfByteStream));
+-		RETURN_ON_BAD_HR(hr = InitializeVideoSinkWriter(mfByteStream, inputMediaFrameRect, videoOutputFrameSize, DXGI_MODE_ROTATION_UNSPECIFIED, m_CallBack, &m_SinkWriter, &m_VideoStreamIndex, &m_AudioStreamIndex));
++		RETURN_ON_BAD_HR(hr = InitializeVideoSinkWriter(nullptr, inputMediaFrameRect, videoOutputFrameSize, DXGI_MODE_ROTATION_UNSPECIFIED, m_CallBack, &m_SinkWriter, &m_VideoStreamIndex, &m_AudioStreamIndex));
+ 	}
+ 	StartMediaClock();
+ 	LOG_DEBUG("Sink Writer initialized");
+@@ -143,23 +136,38 @@ HRESULT OutputManager::FinalizeRecording()
+ 	LOG_INFO("Finalizing recording");
+ 	HRESULT finalizeResult = S_OK;
+ 	if (m_SinkWriter) {
+-
++		HRESULT drainResult = S_OK;
++		if (m_SelectedEncoder) {
++			drainResult = m_SelectedEncoder->Drain(m_SinkWriter, m_VideoStreamIndex);
++			m_SelectedEncoder.reset();
++		}
+ 		finalizeResult = m_SinkWriter->Finalize();
+-		if (SUCCEEDED(finalizeResult) && m_FinalizeEvent) {
+-			WaitForSingleObject(m_FinalizeEvent, INFINITE);
++		if (SUCCEEDED(finalizeResult) && m_CallBack && m_FinalizeEvent) {
++			if (WaitForSingleObject(m_FinalizeEvent, INFINITE) == WAIT_OBJECT_0) {
++				finalizeResult = m_CallBack->GetFinalizeResult();
++			}
++			else {
++				finalizeResult = HRESULT_FROM_WIN32(GetLastError());
++			}
+ 		}
+ 		if (FAILED(finalizeResult)) {
+ 			LOG_ERROR("Failed to finalize sink writer");
+ 		}
++		else {
++			finalizeResult = drainResult;
++		}
+ 		//Dispose of MPEG4MediaSink 
+ 		IMFMediaSink *pSink;
+ 		if (SUCCEEDED(m_SinkWriter->GetServiceForStream(MF_SINK_WRITER_MEDIASINK, GUID_NULL, IID_PPV_ARGS(&pSink)))) {
+ 			//Release the sink writer before calling Shutdown on the media sink. 
+ 			//https://learn.microsoft.com/en-us/windows/win32/api/mfreadwrite/nf-mfreadwrite-mfcreatesinkwriterfrommediasink
+ 			m_SinkWriter.Release();
+-			finalizeResult = pSink->Shutdown();
++			HRESULT shutdownResult = pSink->Shutdown();
+ 			SafeRelease(&pSink);
+-			if (FAILED(finalizeResult)) {
++			if (SUCCEEDED(finalizeResult)) {
++				finalizeResult = shutdownResult;
++			}
++			if (FAILED(shutdownResult)) {
+ 				LOG_ERROR("Failed to shut down IMFMediaSink");
+ 			}
+ 			else {
+@@ -447,9 +455,9 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	RETURN_ON_BAD_HR(ConfigureInputMediaTypes(sourceWidth, sourceHeight, rotationFormat, pVideoMediaTypeOut, &pVideoMediaTypeIn, &pAudioMediaTypeIn));
+ 
+ 	//The source samples have the format ARGB32, but the video encoders need the input to be a YUV format, so we convert ARGB32->NV12->H264/HEVC
+-	CopyMediaType(pVideoMediaTypeIn, &pVideoMediaTypeIntermediate);
++	RETURN_ON_BAD_HR(CopyMediaType(pVideoMediaTypeIn, &pVideoMediaTypeIntermediate));
+ 	RETURN_ON_BAD_HR(pVideoMediaTypeIntermediate->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_NV12));
+-	CopyMediaType(pVideoMediaTypeIntermediate, &pVideoMediaTypeTransform);
++	RETURN_ON_BAD_HR(CopyMediaType(pVideoMediaTypeIntermediate, &pVideoMediaTypeTransform));
+ 	pVideoMediaTypeTransform->DeleteItem(MF_MT_FRAME_RATE);
+ 
+ 	RETURN_ON_BAD_HR(CreateIMFTransform(videoStreamIndex, pVideoMediaTypeIn, pVideoMediaTypeTransform, &m_MediaTransform));
+@@ -464,6 +472,38 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 		}
+ 	}
+ 
++	std::unique_ptr<SelectedVideoEncoder> selectedEncoder;
++	const auto encoderOptions = GetEncoderOptions();
++	if (!encoderOptions->EncoderCandidates.empty()) {
++		RETURN_ON_BAD_HR(MFSetAttributeRatio(pVideoMediaTypeIntermediate, MF_MT_FRAME_RATE,
++			encoderOptions->GetVideoFps(), 1));
++		HRESULT result = E_INVALIDARG;
++		for (const auto& candidate : encoderOptions->EncoderCandidates) {
++			std::unique_ptr<SelectedVideoEncoder> attempted = std::make_unique<SelectedVideoEncoder>();
++			CComPtr<IMFMediaType> negotiatedOutput;
++			result = attempted->Initialize(*encoderOptions, candidate, m_Device,
++				pVideoMediaTypeIntermediate, pVideoMediaTypeOut, &negotiatedOutput);
++			if (SUCCEEDED(result)) {
++				pVideoMediaTypeOut = negotiatedOutput;
++				selectedEncoder = std::move(attempted);
++				break;
++			}
++		}
++		if (!selectedEncoder) {
++			m_SelectedEncoderInitFailed = true;
++			return result;
++		}
++	}
++
++	CComPtr<IMFByteStream> outputFile;
++	if (!pOutStream) {
++		CComPtr<IStream> file;
++		RETURN_ON_BAD_HR(SHCreateStreamOnFileEx(m_OutputFullPath.c_str(),
++			STGM_READWRITE | STGM_SHARE_EXCLUSIVE, FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &file));
++		RETURN_ON_BAD_HR(MFCreateMFByteStreamOnStream(file, &outputFile));
++		pOutStream = outputFile;
++	}
++
+ 	//Creates a streaming writer
+ 	CComPtr<IMFMediaSink> pMp4StreamSink = nullptr;
+ 	if (GetEncoderOptions()->GetIsFragmentedMp4Enabled()) {
+@@ -476,7 +516,7 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 
+ 	RETURN_ON_BAD_HR(MFCreateAttributes(&pAttributes, 7));
+ 	RETURN_ON_BAD_HR(pAttributes->SetGUID(MF_TRANSCODE_CONTAINERTYPE, GetEncoderOptions()->GetIsFragmentedMp4Enabled() ? MFTranscodeContainerType_FMPEG4 : MFTranscodeContainerType_MPEG4));
+-	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, GetEncoderOptions()->GetIsHardwareEncodingEnabled()));
++	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, !selectedEncoder && GetEncoderOptions()->GetIsHardwareEncodingEnabled()));
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_MPEG4SINK_MOOV_BEFORE_MDAT, GetEncoderOptions()->GetIsFastStartEnabled()));
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_LOW_LATENCY, GetEncoderOptions()->GetIsLowLatencyModeEnabled()));
+ 	RETURN_ON_BAD_HR(pAttributes->SetUINT32(MF_SINK_WRITER_DISABLE_THROTTLING, GetEncoderOptions()->GetIsThrottlingDisabled()));
+@@ -502,8 +542,12 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	LOG_TRACE("Output video format:")
+ 		LogMediaType(pVideoMediaTypeOut);
+ 
+-	HRESULT hr = pSinkWriter->SetInputMediaType(videoStreamIndex, m_UseManualNV12Converter ? pVideoMediaTypeIntermediate : pVideoMediaTypeIn, nullptr);
+-	if ((FAILED(hr) && !m_UseManualNV12Converter)) {
++	IMFMediaType* writerInput = m_UseManualNV12Converter ? pVideoMediaTypeIntermediate : pVideoMediaTypeIn;
++	if (selectedEncoder) {
++		writerInput = pVideoMediaTypeOut;
++	}
++	HRESULT hr = pSinkWriter->SetInputMediaType(videoStreamIndex, writerInput, nullptr);
++	if (FAILED(hr) && !m_UseManualNV12Converter && !selectedEncoder) {
+ 		m_UseManualNV12Converter = true;
+ 		m_MediaTransform.Release();
+ 
+@@ -516,6 +560,7 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 
+ 	// Tell the sink writer to start accepting data.
+ 	RETURN_ON_BAD_HR(pSinkWriter->BeginWriting());
++	m_SelectedEncoder = std::move(selectedEncoder);
+ 
+ 	// Return the pointer to the caller.
+ 	*ppWriter = pSinkWriter;
+@@ -525,18 +570,56 @@ HRESULT OutputManager::InitializeVideoSinkWriter(
+ 	return S_OK;
+ }
+ 
++namespace
++{
++	HRESULT ConvertToNv12(IMFTransform* converter, DWORD streamIndex, IMFSample* input,
++		INT64 time, INT64 duration, IMFSample** result)
++	{
++		MFT_OUTPUT_STREAM_INFO info{};
++		RETURN_ON_BAD_HR(converter->GetOutputStreamInfo(streamIndex, &info));
++		CComPtr<IMFSample> allocated;
++		if (!(info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES))) {
++			CComPtr<IMFMediaBuffer> buffer;
++			RETURN_ON_BAD_HR(MFCreateMemoryBuffer(info.cbSize, &buffer));
++			RETURN_ON_BAD_HR(MFCreateSample(&allocated));
++			RETURN_ON_BAD_HR(allocated->AddBuffer(buffer));
++		}
++		RETURN_ON_BAD_HR(converter->ProcessInput(streamIndex, input, 0));
++		MFT_OUTPUT_DATA_BUFFER output{};
++		output.dwStreamID = streamIndex;
++		output.pSample = allocated;
++		DWORD status = 0;
++		const HRESULT hr = converter->ProcessOutput(0, 1, &output, &status);
++		CComPtr<IMFCollection> transformEvents;
++		transformEvents.Attach(output.pEvents);
++		CComPtr<IMFSample> received;
++		if (output.pSample != allocated.p) {
++			received.Attach(output.pSample);
++		}
++		RETURN_ON_BAD_HR(hr);
++		if (!output.pSample) {
++			return E_UNEXPECTED;
++		}
++		RETURN_ON_BAD_HR(output.pSample->SetSampleTime(time));
++		RETURN_ON_BAD_HR(output.pSample->SetSampleDuration(duration));
++		*result = output.pSample;
++		(*result)->AddRef();
++		return S_OK;
++	}
++}
++
+ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 frameDuration, _In_ DWORD streamIndex, _In_ ID3D11Texture2D *pAcquiredDesktopImage)
+ {
+ 	//The encoder works async, so the input frame has to be copied, else it can be overwritten before the encoder uses it. See issue #277.
+ 	CComPtr<ID3D11Texture2D> pFrameCopy;
+ 	D3D11_TEXTURE2D_DESC desc;
+ 	pAcquiredDesktopImage->GetDesc(&desc);
+-	m_Device->CreateTexture2D(&desc, nullptr, &pFrameCopy);
++	RETURN_ON_BAD_HR(m_Device->CreateTexture2D(&desc, nullptr, &pFrameCopy));
+ 	m_DeviceContext->CopyResource(pFrameCopy, pAcquiredDesktopImage);
+ 
+-	IMFMediaBuffer *pMediaBuffer;
++	IMFMediaBuffer *pMediaBuffer = nullptr;
+ 	HRESULT hr = MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), pFrameCopy, 0, FALSE, &pMediaBuffer);
+-	IMF2DBuffer *p2DBuffer;
++	IMF2DBuffer *p2DBuffer = nullptr;
+ 	if (SUCCEEDED(hr))
+ 	{
+ 		hr = pMediaBuffer->QueryInterface(__uuidof(IMF2DBuffer), reinterpret_cast<void **>(&p2DBuffer));
+@@ -550,7 +633,7 @@ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 fr
+ 	{
+ 		hr = pMediaBuffer->SetCurrentLength(length);
+ 	}
+-	IMFSample *pSample;
++	IMFSample *pSample = nullptr;
+ 	if (SUCCEEDED(hr))
+ 	{
+ 		hr = MFCreateSample(&pSample);
+@@ -570,60 +653,15 @@ HRESULT OutputManager::WriteFrameToVideo(_In_ INT64 frameStartPos, _In_ INT64 fr
+ 
+ 	if (SUCCEEDED(hr))
+ 	{
+-		if (m_UseManualNV12Converter) {
+-			//Run media transform to convert sample to MFVideoFormat_NV12
+-
+-			MFT_OUTPUT_STREAM_INFO info{};
+-
+-			hr = m_MediaTransform->GetOutputStreamInfo(streamIndex, &info);
+-			bool transformProvidesSamples = info.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES);
+-
+-			IMFSample *transformSample = nullptr;
+-			IMFMediaBuffer *transformBuffer = nullptr;
+-			MFT_OUTPUT_DATA_BUFFER outputDataBuffer;
+-			RtlZeroMemory(&outputDataBuffer, sizeof(outputDataBuffer));
+-			outputDataBuffer.dwStreamID = streamIndex;
+-			{
+-				if (SUCCEEDED(hr) && !transformProvidesSamples)
+-				{
+-					hr = MFCreateMemoryBuffer(info.cbSize, &transformBuffer);
+-
+-					if (SUCCEEDED(hr))
+-					{
+-						hr = MFCreateSample(&transformSample);
+-					}
+-					if (SUCCEEDED(hr)) {
+-						hr = transformSample->AddBuffer(transformBuffer);
+-					}
+-					outputDataBuffer.pSample = transformSample;
+-					SafeRelease(&transformBuffer);
+-				}
+-				if (SUCCEEDED(hr))
+-				{
+-					hr = m_MediaTransform->ProcessInput(streamIndex, pSample, 0);
+-				}
+-				if (SUCCEEDED(hr))
+-				{
+-					DWORD dwDSPStatus = 0;
+-					hr = m_MediaTransform->ProcessOutput(0, 1, &outputDataBuffer, &dwDSPStatus);
+-				}
+-				if (SUCCEEDED(hr)) {
+-					transformSample = outputDataBuffer.pSample;
+-				}
+-			}
+-			if (SUCCEEDED(hr))
+-			{
+-				hr = transformSample->SetSampleTime(frameStartPos);
+-			}
+-			if (SUCCEEDED(hr))
+-			{
+-				hr = transformSample->SetSampleDuration(frameDuration);
+-			}
+-			if (SUCCEEDED(hr))
+-			{
+-				hr = m_SinkWriter->WriteSample(streamIndex, transformSample);
++		if (m_SelectedEncoder || m_UseManualNV12Converter) {
++			CComPtr<IMFSample> converted;
++			hr = ConvertToNv12(m_MediaTransform, streamIndex, pSample, frameStartPos,
++				frameDuration, &converted);
++			if (SUCCEEDED(hr)) {
++				hr = m_SelectedEncoder
++					? m_SelectedEncoder->WriteSample(converted, m_SinkWriter, streamIndex)
++					: m_SinkWriter->WriteSample(streamIndex, converted);
+ 			}
+-			SafeRelease(&transformSample);
+ 		}
+ 		else {
+ 			hr = m_SinkWriter->WriteSample(streamIndex, pSample);
+@@ -674,7 +712,7 @@ HRESULT OutputManager::WriteAudioSamplesToVideo(_In_ INT64 frameStartPos, _In_ I
+ 		hr = pBuffer->Unlock();
+ 	}
+ 
+-	IMFSample *pSample;
++	IMFSample *pSample = nullptr;
+ 	if (SUCCEEDED(hr))
+ 	{
+ 		hr = MFCreateSample(&pSample);
+diff --git a/ScreenRecorderLibNative/OutputManager.h b/ScreenRecorderLibNative/OutputManager.h
+index 854f771..eed59b5 100644
+--- a/ScreenRecorderLibNative/OutputManager.h
++++ b/ScreenRecorderLibNative/OutputManager.h
+@@ -5,6 +5,7 @@
+ #include "MF.util.h"
+ #include "CMFSinkWriterCallback.h"
+ #include "cleanup.h"
++#include "SelectedVideoEncoder.h"
+ #include "fifo_map.h"
+ #include <mfreadwrite.h>
+ 
+@@ -36,6 +37,10 @@ public:
+ 	HRESULT BeginRecording(_In_ std::wstring outputPath, _In_ SIZE videoOutputFrameSizer);
+ 	HRESULT BeginRecording(_In_ IStream *pStream, _In_ SIZE videoOutputFrameSize);
+ 	HRESULT FinalizeRecording();
++	bool SelectedEncoderInitializationFailed() const { return m_SelectedEncoderInitFailed; }
++	const wchar_t* GetActiveVideoEncoderName() const {
++		return m_SelectedEncoder ? m_SelectedEncoder->GetName() : nullptr;
++	}
+ 	HRESULT RenderFrame(_In_ FrameWriteModel &model);
+ 	HRESULT WriteFrameToImage(_In_ ID3D11Texture2D *pAcquiredDesktopImage, _In_ std::wstring filePath);
+ 	HRESULT WriteFrameToImage(_In_ ID3D11Texture2D *pAcquiredDesktopImage, _In_ IStream *pStream);
+@@ -63,7 +68,7 @@ private:
+ 	nlohmann::fifo_map<std::wstring, int> m_FrameDelays;
+ 
+ 	CComPtr<IMFSinkWriter> m_SinkWriter;
+-	CComPtr<IMFSinkWriterCallback> m_CallBack;
++	CComPtr<CMFSinkWriterCallback> m_CallBack;
+ 	CComPtr<IMFTransform> m_MediaTransform;
+ 	CComPtr<IMFDXGIDeviceManager> m_DeviceManager;
+ 	UINT m_ResetToken;
+@@ -78,6 +83,8 @@ private:
+ 	std::chrono::steady_clock::time_point m_PreviousSnapshotTaken;
+ 	CRITICAL_SECTION m_CriticalSection;
+ 	bool m_UseManualNV12Converter;
++	bool m_SelectedEncoderInitFailed = false;
++	std::unique_ptr<SelectedVideoEncoder> m_SelectedEncoder;
+ 
+ 	std::shared_ptr<AUDIO_OPTIONS> GetAudioOptions() { return m_AudioOptions; }
+ 	std::shared_ptr<ENCODER_OPTIONS> GetEncoderOptions() { return m_EncoderOptions; }
+diff --git a/ScreenRecorderLibNative/RecordingManager.cpp b/ScreenRecorderLibNative/RecordingManager.cpp
+index 104dedd..60bec75 100644
+--- a/ScreenRecorderLibNative/RecordingManager.cpp
++++ b/ScreenRecorderLibNative/RecordingManager.cpp
+@@ -310,7 +310,7 @@ HRESULT RecordingManager::BeginRecording(_In_opt_ std::wstring path, _In_opt_ IS
+ 
+ 		result = StartRecorderLoop(m_RecordingSources, m_Overlays, stream);
+ 		if (RecordingStatusChangedCallback != nullptr && !m_IsDestructing) {
+-			RecordingStatusChangedCallback(STATUS_FINALIZING);
++			RecordingStatusChangedCallback(STATUS_FINALIZING, nullptr);
+ 		}
+ 		result.FinalizeResult = m_OutputManager->FinalizeRecording();
+ 		CoUninitialize();
+@@ -356,7 +356,7 @@ void RecordingManager::PauseRecording() {
+ 			m_OutputManager->PauseMediaClock();
+ 		}
+ 		if (RecordingStatusChangedCallback != nullptr) {
+-			RecordingStatusChangedCallback(STATUS_PAUSED);
++			RecordingStatusChangedCallback(STATUS_PAUSED, nullptr);
+ 			LOG_DEBUG("Changed Recording Status to Paused");
+ 		}
+ 	}
+@@ -371,7 +371,7 @@ void RecordingManager::ResumeRecording() {
+ 		}
+ 		m_IsPaused = false;
+ 		if (RecordingStatusChangedCallback != nullptr) {
+-			RecordingStatusChangedCallback(STATUS_RECORDING);
++			RecordingStatusChangedCallback(STATUS_RECORDING, nullptr);
+ 			LOG_DEBUG("Changed Recording Status to Recording");
+ 		}
+ 	}
+@@ -417,7 +417,7 @@ void RecordingManager::SetRecordingCompleteStatus(_In_ REC_RESULT result, nlohma
+ 	}
+ 
+ 	if (RecordingStatusChangedCallback) {
+-		RecordingStatusChangedCallback(STATUS_IDLE);
++		RecordingStatusChangedCallback(STATUS_IDLE, nullptr);
+ 		LOG_DEBUG("Changed Recording Status to Idle");
+ 	}
+ 	if (isSuccess) {
+@@ -490,11 +490,14 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 		}
+ 	}
+ 	if (pStream) {
+-		RETURN_RESULT_ON_BAD_HR(hr = m_OutputManager->BeginRecording(pStream, videoOutputFrameSize), L"Failed to initialize video sink writer");
++		hr = m_OutputManager->BeginRecording(pStream, videoOutputFrameSize);
+ 	}
+ 	else {
+-		RETURN_RESULT_ON_BAD_HR(hr = m_OutputManager->BeginRecording(m_OutputFullPath, videoOutputFrameSize), L"Failed to initialize video sink writer");
++		hr = m_OutputManager->BeginRecording(m_OutputFullPath, videoOutputFrameSize);
+ 	}
++	RETURN_RESULT_ON_BAD_HR(hr, m_OutputManager->SelectedEncoderInitializationFailed()
++		? L"Selected video encoder could not be initialized"
++		: L"Failed to initialize video sink writer");
+ 	pAudioManager->ClearRecordedBytes();
+ 
+ 	std::chrono::steady_clock::time_point previousSnapshotTaken = (std::chrono::steady_clock::time_point::min)();
+@@ -542,6 +545,7 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 	auto PrepareAndRenderFrame([&](CComPtr<ID3D11Texture2D> pTextureToRender, INT64 duration100Nanos)->HRESULT {
+ 		CComPtr<ID3D11Texture2D> processedTexture;
+ 		HRESULT renderHr = ProcessTexture(pTextureToRender, &processedTexture, pPtrInfo);
++		RETURN_ON_BAD_HR(renderHr);
+ 		if (renderHr == S_OK) {
+ 			pTextureToRender.Release();
+ 			pTextureToRender.Attach(processedTexture);
+@@ -733,13 +737,12 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 			hr = S_OK;
+ 			break;
+ 		}
+-		if (frameNr == 0) {
+-			if (RecordingStatusChangedCallback != nullptr) {
+-				RecordingStatusChangedCallback(STATUS_RECORDING);
+-				LOG_DEBUG("Changed Recording Status to Recording");
+-			}
+-		}
++		const bool firstFrame = frameNr == 0;
+ 		RETURN_RESULT_ON_BAD_HR(hr = PrepareAndRenderFrame(capturedFrame.Frame, durationSinceLastFrame100Nanos), L"Failed to render frame");
++		if (firstFrame && RecordingStatusChangedCallback != nullptr) {
++			RecordingStatusChangedCallback(STATUS_RECORDING, m_OutputManager->GetActiveVideoEncoderName());
++			LOG_DEBUG("Changed Recording Status to Recording");
++		}
+ 		if (recorderMode == RecorderModeInternal::Screenshot) {
+ 			break;
+ 		}
+diff --git a/ScreenRecorderLibNative/RecordingManager.h b/ScreenRecorderLibNative/RecordingManager.h
+index 2533904..a5b1eed 100644
+--- a/ScreenRecorderLibNative/RecordingManager.h
++++ b/ScreenRecorderLibNative/RecordingManager.h
+@@ -8,7 +8,7 @@
+ #include "fifo_map.h"
+ #include "CommonTypes.h"
+ typedef void(__stdcall *CallbackCompleteFunction)(std::wstring, nlohmann::fifo_map<std::wstring, int>);
+-typedef void(__stdcall *CallbackStatusChangedFunction)(int);
++typedef void(__stdcall *CallbackStatusChangedFunction)(int, const wchar_t*);
+ typedef void(__stdcall *CallbackErrorFunction)(std::wstring, std::wstring);
+ typedef void(__stdcall *CallbackSnapshotFunction)(std::wstring);
+ typedef void(__stdcall *CallbackFrameNumberChangedFunction)(int, INT64, _In_opt_ FRAME_BITMAP_DATA *data);
+diff --git a/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj b/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj
+index 20efae3..13a07f8 100644
+--- a/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj
++++ b/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj
+@@ -34,6 +34,7 @@
+     <ClInclude Include="Exception.h" />
+     <ClInclude Include="ImageReader.h" />
+     <ClInclude Include="OutputManager.h" />
++    <ClInclude Include="SelectedVideoEncoder.h" />
+     <ClInclude Include="ScreenCaptureBase.h" />
+     <ClInclude Include="TextureManager.h" />
+     <ClInclude Include="ScreenCaptureManager.h" />
+@@ -70,6 +71,7 @@
+     <ClCompile Include="ImageReader.cpp" />
+     <ClCompile Include="Log.cpp" />
+     <ClCompile Include="OutputManager.cpp" />
++    <ClCompile Include="SelectedVideoEncoder.cpp" />
+     <ClCompile Include="TextureManager.cpp" />
+     <ClCompile Include="ScreenCaptureManager.cpp" />
+     <ClCompile Include="CameraCapture.cpp" />
+diff --git a/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj.filters b/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj.filters
+index 5b2ff58..6d04576 100644
+--- a/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj.filters
++++ b/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj.filters
+@@ -141,6 +141,9 @@
+     <ClInclude Include="OutputManager.h">
+       <Filter>Header Files\Output</Filter>
+     </ClInclude>
++    <ClInclude Include="SelectedVideoEncoder.h">
++      <Filter>Header Files\Output</Filter>
++    </ClInclude>
+     <ClInclude Include="CommonTypes.h">
+       <Filter>Header Files</Filter>
+     </ClInclude>
+@@ -227,6 +230,9 @@
+     <ClCompile Include="OutputManager.cpp">
+       <Filter>Source Files\Output</Filter>
+     </ClCompile>
++    <ClCompile Include="SelectedVideoEncoder.cpp">
++      <Filter>Source Files\Output</Filter>
++    </ClCompile>
+     <ClCompile Include="ImageReader.cpp">
+       <Filter>Source Files\Video Capture\Overlay Capture</Filter>
+     </ClCompile>
+diff --git a/ScreenRecorderLibNative/SelectedVideoEncoder.cpp b/ScreenRecorderLibNative/SelectedVideoEncoder.cpp
+new file mode 100644
+index 0000000..b410e20
+--- /dev/null
++++ b/ScreenRecorderLibNative/SelectedVideoEncoder.cpp
+@@ -0,0 +1,395 @@
++#include "SelectedVideoEncoder.h"
++#include "cleanup.h"
++#include <d3d10.h>
++#include <dxgi1_4.h>
++#include <mferror.h>
++
++namespace
++{
++    constexpr auto EncoderWait = std::chrono::seconds(5);
++
++    HRESULT FindActivation(const SELECTED_VIDEO_ENCODER& selection, GUID codec, IMFActivate** activation)
++    {
++        MFT_REGISTER_TYPE_INFO output = { MFMediaType_Video, codec };
++        UINT32 count = 0;
++        IMFActivate** matches = nullptr;
++        HRESULT hr;
++        if (selection.Adapter) {
++            CComPtr<IMFAttributes> attributes;
++            RETURN_ON_BAD_HR(MFCreateAttributes(&attributes, 1));
++            INT64 luid = *selection.Adapter;
++            static_assert(sizeof(luid) == sizeof(LUID));
++            RETURN_ON_BAD_HR(attributes->SetBlob(MFT_ENUM_ADAPTER_LUID,
++                reinterpret_cast<const BYTE*>(&luid), sizeof(luid)));
++            // Keep the bundled library loadable on older Windows builds without MFTEnum2.
++            const auto enumByAdapter = reinterpret_cast<decltype(&MFTEnum2)>(
++                GetProcAddress(GetModuleHandleW(L"mfplat.dll"), "MFTEnum2"));
++            if (!enumByAdapter) {
++                return HRESULT_FROM_WIN32(ERROR_PROC_NOT_FOUND);
++            }
++            hr = enumByAdapter(MFT_CATEGORY_VIDEO_ENCODER,
++                MFT_ENUM_FLAG_HARDWARE | MFT_ENUM_FLAG_SORTANDFILTER,
++                nullptr, &output, attributes, &matches, &count);
++        }
++        else {
++            hr = MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,
++                MFT_ENUM_FLAG_SYNCMFT | MFT_ENUM_FLAG_ASYNCMFT | MFT_ENUM_FLAG_SORTANDFILTER,
++                nullptr, &output, &matches, &count);
++        }
++        ReleaseCOMArrayOnExit releaseMatches(reinterpret_cast<IUnknown**>(matches), count);
++        RETURN_ON_BAD_HR(hr);
++
++        for (UINT32 i = 0; i < count; ++i) {
++            GUID clsid;
++            if (FAILED(matches[i]->GetGUID(MFT_TRANSFORM_CLSID_Attribute, &clsid))
++                || clsid != selection.Clsid) {
++                continue;
++            }
++
++            if (!selection.HardwareUrl.empty()) {
++                WCHAR* url = nullptr;
++                UINT32 size = 0;
++                hr = matches[i]->GetAllocatedString(MFT_ENUM_HARDWARE_URL_Attribute, &url, &size);
++                CoTaskMemFreeOnExit releaseUrl(url);
++                if (FAILED(hr) || !url || selection.HardwareUrl != url) {
++                    continue;
++                }
++            }
++
++            *activation = matches[i];
++            (*activation)->AddRef();
++            return S_OK;
++        }
++        return MF_E_TOPO_CODEC_NOT_FOUND;
++    }
++
++    HRESULT GetEncodingDevice(ID3D11Device* captureDevice, INT64 adapter,
++        ID3D11Device** result, bool* useCaptureSurfaces)
++    {
++        LUID expected;
++        memcpy(&expected, &adapter, sizeof(expected));
++        CComQIPtr<IDXGIDevice> captureDxgiDevice(captureDevice);
++        if (!captureDxgiDevice) {
++            return E_NOINTERFACE;
++        }
++        CComPtr<IDXGIAdapter> captureAdapter;
++        RETURN_ON_BAD_HR(captureDxgiDevice->GetAdapter(&captureAdapter));
++        DXGI_ADAPTER_DESC captureDesc{};
++        RETURN_ON_BAD_HR(captureAdapter->GetDesc(&captureDesc));
++        if (captureDesc.AdapterLuid.HighPart == expected.HighPart
++            && captureDesc.AdapterLuid.LowPart == expected.LowPart) {
++            *result = captureDevice;
++            (*result)->AddRef();
++            *useCaptureSurfaces = true;
++            return S_OK;
++        }
++
++        CComPtr<IDXGIFactory4> factory;
++        RETURN_ON_BAD_HR(CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
++        CComPtr<IDXGIAdapter> adapterToUse;
++        RETURN_ON_BAD_HR(factory->EnumAdapterByLuid(expected, IID_PPV_ARGS(&adapterToUse)));
++        return D3D11CreateDevice(adapterToUse, D3D_DRIVER_TYPE_UNKNOWN, nullptr,
++            D3D11_CREATE_DEVICE_VIDEO_SUPPORT, nullptr, 0, D3D11_SDK_VERSION,
++            result, nullptr, nullptr);
++    }
++
++    HRESULT SetCodecProperty(ICodecAPI* config, const GUID& property, UINT32 value)
++    {
++        VARIANT setting{};
++        setting.vt = VT_UI4;
++        setting.ulVal = value;
++        return config->SetValue(&property, &setting);
++    }
++
++    HRESULT CopyNv12Pixels(IMFMediaBuffer* source, BYTE* bytes, DWORD size)
++    {
++        CComQIPtr<IMF2DBuffer> surface(source);
++        if (surface) {
++            return surface->ContiguousCopyTo(bytes, size);
++        }
++
++        BYTE* data = nullptr;
++        DWORD copied = 0;
++        RETURN_ON_BAD_HR(source->Lock(&data, nullptr, &copied));
++        if (copied >= size) {
++            memcpy(bytes, data, size);
++        }
++        RETURN_ON_BAD_HR(source->Unlock());
++        return copied >= size ? S_OK : MF_E_BUFFERTOOSMALL;
++    }
++}
++
++SelectedVideoEncoder::~SelectedVideoEncoder()
++{
++    if (m_Started) {
++        m_Transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
++        m_Transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
++    }
++    m_Events.Release();
++    m_Transform.Release();
++    if (m_Activation) {
++        m_Activation->ShutdownObject();
++    }
++}
++
++HRESULT SelectedVideoEncoder::Initialize(ENCODER_OPTIONS& options, const SELECTED_VIDEO_ENCODER& selection,
++    ID3D11Device* captureDevice, IMFMediaType* inputType, IMFMediaType* outputType,
++    IMFMediaType** negotiatedOutput)
++{
++    RETURN_ON_BAD_HR(FindActivation(selection, options.GetVideoEncoderFormat(), &m_Activation));
++    RETURN_ON_BAD_HR(m_Activation->ActivateObject(IID_PPV_ARGS(&m_Transform)));
++
++    CComPtr<IMFAttributes> transformAttributes;
++    const HRESULT attributesResult = m_Transform->GetAttributes(&transformAttributes);
++    UINT32 isAsync = FALSE;
++    UINT32 isD3DAware = FALSE;
++    if (SUCCEEDED(attributesResult)) {
++        transformAttributes->GetUINT32(MF_TRANSFORM_ASYNC, &isAsync);
++        transformAttributes->GetUINT32(MF_SA_D3D11_AWARE, &isD3DAware);
++    }
++    if (isAsync) {
++        RETURN_ON_BAD_HR(m_Transform.QueryInterface(&m_Events));
++        RETURN_ON_BAD_HR(transformAttributes->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK, TRUE));
++    }
++
++    if (isD3DAware && selection.Adapter) {
++        RETURN_ON_BAD_HR(GetEncodingDevice(captureDevice, *selection.Adapter,
++            &m_EncoderDevice, &m_UseCaptureSurfaces));
++        CComQIPtr<ID3D10Multithread> multithread(m_EncoderDevice);
++        if (multithread) {
++            multithread->SetMultithreadProtected(TRUE);
++        }
++        UINT token;
++        RETURN_ON_BAD_HR(MFCreateDXGIDeviceManager(&token, &m_EncoderDeviceManager));
++        RETURN_ON_BAD_HR(m_EncoderDeviceManager->ResetDevice(m_EncoderDevice, token));
++        RETURN_ON_BAD_HR(m_Transform->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER,
++            reinterpret_cast<ULONG_PTR>(m_EncoderDeviceManager.p)));
++        // The D3D manager, not the D3D device, is the parameter to SET_D3D_MANAGER.
++    }
++
++    DWORD inputs = 0;
++    DWORD outputs = 0;
++    RETURN_ON_BAD_HR(m_Transform->GetStreamCount(&inputs, &outputs));
++    if (inputs != 1 || outputs != 1) {
++        return E_NOTIMPL;
++    }
++    HRESULT hr = m_Transform->GetStreamIDs(1, &m_InputStream, 1, &m_OutputStream);
++    if (hr != E_NOTIMPL) {
++        RETURN_ON_BAD_HR(hr);
++    }
++
++    RETURN_ON_BAD_HR(MFGetAttributeSize(inputType, MF_MT_FRAME_SIZE, &m_Width, &m_Height));
++    if (!m_Width || !m_Height || (m_Width % 2) || (m_Height % 2)) {
++        return MF_E_INVALIDMEDIATYPE;
++    }
++    RETURN_ON_BAD_HR(m_Transform->SetOutputType(m_OutputStream, outputType, 0));
++    RETURN_ON_BAD_HR(m_Transform->SetInputType(m_InputStream, inputType, 0));
++
++    CComQIPtr<ICodecAPI> codecApi(m_Transform);
++    if (!codecApi) {
++        return E_NOINTERFACE;
++    }
++    RETURN_ON_BAD_HR(SetCodecProperty(codecApi, CODECAPI_AVEncCommonRateControlMode,
++        options.GetVideoBitrateMode()));
++    if (options.GetVideoBitrateMode() == eAVEncCommonRateControlMode_Quality) {
++        RETURN_ON_BAD_HR(SetCodecProperty(codecApi, CODECAPI_AVEncCommonQuality,
++            options.GetVideoQuality()));
++    }
++
++    CComPtr<IMFMediaType> encoderOutput;
++    RETURN_ON_BAD_HR(m_Transform->GetOutputCurrentType(m_OutputStream, &encoderOutput));
++    RETURN_ON_BAD_HR(m_Transform->ProcessMessage(MFT_MESSAGE_NOTIFY_BEGIN_STREAMING, 0));
++    m_Started = true;
++    RETURN_ON_BAD_HR(m_Transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM, 0));
++    *negotiatedOutput = encoderOutput.Detach();
++
++    WCHAR* name = nullptr;
++    UINT32 size = 0;
++    if (SUCCEEDED(m_Activation->GetAllocatedString(MFT_FRIENDLY_NAME_Attribute, &name, &size))) {
++        CoTaskMemFreeOnExit releaseName(name);
++        m_Name = name;
++    }
++    else {
++        WCHAR clsid[39]{};
++        StringFromGUID2(selection.Clsid, clsid, ARRAYSIZE(clsid));
++        m_Name = clsid;
++    }
++    LOG_INFO(L"Selected video encoder initialized: %ls", m_Name.c_str());
++    return S_OK;
++}
++
++HRESULT SelectedVideoEncoder::PrepareInput(IMFSample* source, IMFSample** result)
++{
++    CComPtr<IMFMediaBuffer> original;
++    RETURN_ON_BAD_HR(source->ConvertToContiguousBuffer(&original));
++    CComQIPtr<IMFDXGIBuffer> dxgiBuffer(original);
++    if ((!m_EncoderDevice && !dxgiBuffer) || (m_UseCaptureSurfaces && dxgiBuffer)) {
++        *result = source;
++        (*result)->AddRef();
++        return S_OK;
++    }
++
++    const UINT64 bytesRequired = static_cast<UINT64>(m_Width) * m_Height * 3 / 2;
++    if (bytesRequired > MAXDWORD) {
++        return E_INVALIDARG;
++    }
++    const DWORD size = static_cast<DWORD>(bytesRequired);
++    CComPtr<IMFMediaBuffer> pixels;
++    RETURN_ON_BAD_HR(MFCreateMemoryBuffer(size, &pixels));
++    BYTE* bytes = nullptr;
++    RETURN_ON_BAD_HR(pixels->Lock(&bytes, nullptr, nullptr));
++    ExecuteFuncOnExit unlockPixels([&]() { pixels->Unlock(); });
++    RETURN_ON_BAD_HR(CopyNv12Pixels(original, bytes, size));
++    RETURN_ON_BAD_HR(pixels->SetCurrentLength(size));
++
++    CComPtr<IMFMediaBuffer> encoderBuffer;
++    if (m_EncoderDevice) {
++        D3D11_TEXTURE2D_DESC desc{};
++        desc.Width = m_Width;
++        desc.Height = m_Height;
++        desc.MipLevels = 1;
++        desc.ArraySize = 1;
++        desc.Format = DXGI_FORMAT_NV12;
++        desc.SampleDesc.Count = 1;
++        desc.Usage = D3D11_USAGE_DEFAULT;
++        D3D11_SUBRESOURCE_DATA data{};
++        data.pSysMem = bytes;
++        data.SysMemPitch = m_Width;
++        CComPtr<ID3D11Texture2D> texture;
++        RETURN_ON_BAD_HR(m_EncoderDevice->CreateTexture2D(&desc, &data, &texture));
++        RETURN_ON_BAD_HR(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D), texture, 0,
++            FALSE, &encoderBuffer));
++        RETURN_ON_BAD_HR(encoderBuffer->SetCurrentLength(size));
++    }
++    else {
++        encoderBuffer = pixels;
++    }
++
++    CComPtr<IMFSample> copy;
++    RETURN_ON_BAD_HR(MFCreateSample(&copy));
++    RETURN_ON_BAD_HR(source->CopyAllItems(copy));
++    LONGLONG time;
++    LONGLONG duration;
++    RETURN_ON_BAD_HR(source->GetSampleTime(&time));
++    RETURN_ON_BAD_HR(source->GetSampleDuration(&duration));
++    RETURN_ON_BAD_HR(copy->SetSampleTime(time));
++    RETURN_ON_BAD_HR(copy->SetSampleDuration(duration));
++    RETURN_ON_BAD_HR(copy->AddBuffer(encoderBuffer));
++    *result = copy.Detach();
++    return S_OK;
++}
++
++HRESULT SelectedVideoEncoder::WriteOutput(IMFSinkWriter* writer, DWORD streamIndex)
++{
++    MFT_OUTPUT_STREAM_INFO streamInfo{};
++    RETURN_ON_BAD_HR(m_Transform->GetOutputStreamInfo(m_OutputStream, &streamInfo));
++    CComPtr<IMFSample> allocated;
++    if (!(streamInfo.dwFlags & (MFT_OUTPUT_STREAM_PROVIDES_SAMPLES | MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES))) {
++        CComPtr<IMFMediaBuffer> buffer;
++        const DWORD alignment = streamInfo.cbAlignment ? streamInfo.cbAlignment - 1 : 0;
++        RETURN_ON_BAD_HR(MFCreateAlignedMemoryBuffer(streamInfo.cbSize, alignment, &buffer));
++        RETURN_ON_BAD_HR(MFCreateSample(&allocated));
++        RETURN_ON_BAD_HR(allocated->AddBuffer(buffer));
++    }
++    MFT_OUTPUT_DATA_BUFFER output{};
++    output.dwStreamID = m_OutputStream;
++    output.pSample = allocated;
++    DWORD status = 0;
++    HRESULT hr = m_Transform->ProcessOutput(0, 1, &output, &status);
++    CComPtr<IMFCollection> transformEvents;
++    transformEvents.Attach(output.pEvents);
++    CComPtr<IMFSample> received;
++    if (output.pSample != allocated.p) {
++        received.Attach(output.pSample);
++    }
++    if (FAILED(hr)) {
++        return hr;
++    }
++    if (!output.pSample || (output.dwStatus & MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE) == MFT_OUTPUT_DATA_BUFFER_NO_SAMPLE) {
++        return S_FALSE;
++    }
++    return writer->WriteSample(streamIndex, output.pSample);
++}
++
++HRESULT SelectedVideoEncoder::WriteSyncOutput(IMFSinkWriter* writer, DWORD streamIndex)
++{
++    const auto deadline = std::chrono::steady_clock::now() + EncoderWait;
++    while (std::chrono::steady_clock::now() < deadline) {
++        HRESULT hr = WriteOutput(writer, streamIndex);
++        if (hr == MF_E_TRANSFORM_NEED_MORE_INPUT) {
++            return S_OK;
++        }
++        RETURN_ON_BAD_HR(hr);
++    }
++    return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
++}
++
++HRESULT SelectedVideoEncoder::PumpEvents(IMFSinkWriter* writer, DWORD streamIndex, bool waitForInputOrDrain)
++{
++    const auto deadline = std::chrono::steady_clock::now() + EncoderWait;
++    while (std::chrono::steady_clock::now() < deadline) {
++        CComPtr<IMFMediaEvent> event;
++        HRESULT hr = m_Events->GetEvent(MF_EVENT_FLAG_NO_WAIT, &event);
++        if (hr == MF_E_NO_EVENTS_AVAILABLE) {
++            if (!waitForInputOrDrain || (m_Draining ? m_DrainComplete : m_InputRequests > 0)) {
++                return S_OK;
++            }
++            Sleep(1);
++            continue;
++        }
++        RETURN_ON_BAD_HR(hr);
++        HRESULT eventStatus;
++        RETURN_ON_BAD_HR(event->GetStatus(&eventStatus));
++        RETURN_ON_BAD_HR(eventStatus);
++        MediaEventType type;
++        RETURN_ON_BAD_HR(event->GetType(&type));
++        if (type == METransformNeedInput && !m_Draining) {
++            ++m_InputRequests;
++        }
++        else if (type == METransformHaveOutput) {
++            RETURN_ON_BAD_HR(WriteOutput(writer, streamIndex));
++        }
++        else if (type == METransformDrainComplete && m_Draining) {
++            m_DrainComplete = true;
++            return S_OK;
++        }
++    }
++    return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
++}
++
++HRESULT SelectedVideoEncoder::WriteSample(IMFSample* input, IMFSinkWriter* writer, DWORD streamIndex)
++{
++    CComPtr<IMFSample> prepared;
++    RETURN_ON_BAD_HR(PrepareInput(input, &prepared));
++    if (m_Events) {
++        RETURN_ON_BAD_HR(PumpEvents(writer, streamIndex, true));
++        RETURN_ON_BAD_HR(m_Transform->ProcessInput(m_InputStream, prepared, 0));
++        --m_InputRequests;
++        return PumpEvents(writer, streamIndex, false);
++    }
++
++    HRESULT hr = m_Transform->ProcessInput(m_InputStream, prepared, 0);
++    if (hr == MF_E_NOTACCEPTING) {
++        RETURN_ON_BAD_HR(WriteSyncOutput(writer, streamIndex));
++        hr = m_Transform->ProcessInput(m_InputStream, prepared, 0);
++    }
++    RETURN_ON_BAD_HR(hr);
++    return WriteSyncOutput(writer, streamIndex);
++}
++
++HRESULT SelectedVideoEncoder::Drain(IMFSinkWriter* writer, DWORD streamIndex)
++{
++    if (!m_Started) {
++        return S_OK;
++    }
++    m_Draining = true;
++    RETURN_ON_BAD_HR(m_Transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, m_InputStream));
++    RETURN_ON_BAD_HR(m_Transform->ProcessMessage(MFT_MESSAGE_COMMAND_DRAIN, m_InputStream));
++    HRESULT hr = m_Events ? PumpEvents(writer, streamIndex, true) : WriteSyncOutput(writer, streamIndex);
++    if (FAILED(hr)) {
++        m_Transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
++    }
++    const HRESULT end = m_Transform->ProcessMessage(MFT_MESSAGE_NOTIFY_END_STREAMING, 0);
++    m_Started = false;
++    return FAILED(hr) ? hr : end;
++}
+diff --git a/ScreenRecorderLibNative/SelectedVideoEncoder.h b/ScreenRecorderLibNative/SelectedVideoEncoder.h
+new file mode 100644
+index 0000000..59b6407
+--- /dev/null
++++ b/ScreenRecorderLibNative/SelectedVideoEncoder.h
+@@ -0,0 +1,41 @@
++#pragma once
++
++#include "CommonTypes.h"
++#include <atlbase.h>
++#include <mfidl.h>
++#include <mftransform.h>
++#include <mfreadwrite.h>
++
++class SelectedVideoEncoder
++{
++public:
++    ~SelectedVideoEncoder();
++    HRESULT Initialize(ENCODER_OPTIONS& options, const SELECTED_VIDEO_ENCODER& selection,
++        ID3D11Device* captureDevice,
++        IMFMediaType* inputType, IMFMediaType* outputType, IMFMediaType** negotiatedOutput);
++    HRESULT WriteSample(IMFSample* input, IMFSinkWriter* writer, DWORD streamIndex);
++    HRESULT Drain(IMFSinkWriter* writer, DWORD streamIndex);
++    const wchar_t* GetName() const { return m_Name.c_str(); }
++
++private:
++    std::wstring m_Name;
++    CComPtr<IMFActivate> m_Activation;
++    CComPtr<IMFTransform> m_Transform;
++    CComPtr<IMFMediaEventGenerator> m_Events;
++    CComPtr<IMFDXGIDeviceManager> m_EncoderDeviceManager;
++    CComPtr<ID3D11Device> m_EncoderDevice;
++    DWORD m_InputStream = 0;
++    DWORD m_OutputStream = 0;
++    UINT32 m_InputRequests = 0;
++    UINT m_Width = 0;
++    UINT m_Height = 0;
++    bool m_UseCaptureSurfaces = false;
++    bool m_Draining = false;
++    bool m_DrainComplete = false;
++    bool m_Started = false;
++
++    HRESULT PrepareInput(IMFSample* source, IMFSample** result);
++    HRESULT WriteOutput(IMFSinkWriter* writer, DWORD streamIndex);
++    HRESULT PumpEvents(IMFSinkWriter* writer, DWORD streamIndex, bool waitForInputOrDrain);
++    HRESULT WriteSyncOutput(IMFSinkWriter* writer, DWORD streamIndex);
++};

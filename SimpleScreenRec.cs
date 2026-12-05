@@ -34,18 +34,30 @@ namespace SimpleScreenRecorder
             trackBarQuality.Scroll += TrackBarQuality_Scroll;
             FormClosing += ScreenRecorder_FormClosing;
 
+            bool useLightTheme = false;
+            bool fragmentedMp4 = false;
+            int outputResolution = 0;
+            string encoderId = null;
             try
             {
                 InitializeTrayRecordingIndicator();
                 LoadAudioDevices();
                 DetectMonitors();
                 LoadSettings();
+                var settings = Properties.Settings.Default;
+                useLightTheme = settings.UseLightTheme;
+                fragmentedMp4 = settings.FragmentedMp4;
+                outputResolution = settings.OutputResolution;
+                encoderId = settings.EncoderSelection;
             }
             catch (Exception ex)
             {
                 MessageBox.Show("Error loading settings or devices: " + ex.Message, "Error",
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+
+            ApplyTheme(useLightTheme);
+            InitializeRecordingOutput(fragmentedMp4, outputResolution, encoderId);
 
             if (string.IsNullOrWhiteSpace(txtPath.Text))
                 txtPath.Text = _videosFolder;
@@ -200,5 +212,92 @@ namespace SimpleScreenRecorder
         }
 
         #endregion
+
+        // Visual Studio resolves Designer event handlers in the main form file when saving the form.
+
+        private void Handle_Window_Drag(object sender, MouseEventArgs e)
+        {
+            if (_runtimeInitialized && e.Button == MouseButtons.Left)
+            {
+                ReleaseCapture();
+                SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
+            }
+        }
+
+        private void RecordingTimer_Tick(object sender, EventArgs e)
+        {
+            if (_recordingSession != null)
+                lblRecordingTimer.Text = FormatRecordingTime(_recordingSession.Clock.Elapsed);
+        }
+
+        private void NotifyIcon_MouseDoubleClick(object sender, MouseEventArgs e)
+        {
+            RestoreFromTray();
+        }
+
+        private void ShowCtxMenu_Click(object sender, EventArgs e)
+        {
+            RestoreFromTray();
+        }
+
+        private void ShowRecordingsToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            ShowPath();
+        }
+
+        private void OpenLastRecordingToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            OpenLastRecording();
+        }
+
+        private async void StartRecordingToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            await HandlePrimaryRecordingActionAsync(sender, e);
+        }
+
+        private async void StopRecordingToolStripMenuItem_Click(object sender, EventArgs e)
+        {
+            await StopRecording(sender, e);
+        }
+
+        private void ExitCtxMenu_Click(object sender, EventArgs e)
+        {
+            Close();
+        }
+
+        private void BtnClearArea_Click(object sender, EventArgs e)
+        {
+            ClearRecordingArea();
+        }
+
+        private void BtnSelectArea_Click(object sender, EventArgs e)
+        {
+            SelectRecordingArea();
+        }
+
+        private void ShowPath_Click(object sender, EventArgs e)
+        {
+            ShowPath();
+        }
+
+        private void BtnBrowse_Click(object sender, EventArgs e)
+        {
+            BrowseRecordingFolder();
+        }
+
+        private async void BtnStart_Click(object sender, EventArgs e)
+        {
+            await HandlePrimaryRecordingActionAsync(sender, e);
+        }
+
+        private async void BtnStop_Click(object sender, EventArgs e)
+        {
+            await StopRecording(sender, e);
+        }
+
+        private void ThemeBtn_Click(object sender, EventArgs e)
+        {
+            ApplyTheme(!_useLightTheme);
+        }
     }
 }

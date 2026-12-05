@@ -98,11 +98,6 @@ namespace SimpleScreenRecorder
             Activate();
         }
 
-        private void NotifyIcon_MouseDoubleClick(object sender, MouseEventArgs e)
-        {
-            RestoreFromTray();
-        }
-
         #endregion
 
         #region Recording Indicator
@@ -326,43 +321,9 @@ namespace SimpleScreenRecorder
 
         #endregion
 
-        #region Tray Events
-
-        private void ShowCtxMenu_Click(object sender, EventArgs e)
-        {
-            RestoreFromTray();
-        }
-
-        private void ExitCtxMenu_Click(object sender, EventArgs e)
-        {
-            Close();
-        }
-
-        private async void StartRecordingToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            await HandlePrimaryRecordingActionAsync(sender, e);
-        }
-
-        private async void StopRecordingToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            await StopRecording(sender, e);
-        }
-
-        private void ShowRecordingsToolStripMenuItem_Click(object sender, EventArgs e)
-        {
-            ShowPath();
-        }
-
-        private void ShowPath_Click(object sender, EventArgs e)
-        {
-            ShowPath();
-        }
-
-        #endregion
-
         #region Open Folder / Open Last Recording
 
-        private void OpenLastRecordingToolStripMenuItem_Click(object sender, EventArgs e)
+        private void OpenLastRecording()
         {
             if (File.Exists(_lastCompletedRecordingFile))
             {

@@ -66,20 +66,22 @@ namespace SimpleScreenRecorder
             {
                 Debug.WriteLine("Embedded JetBrains Mono could not be loaded: " + ex);
 
+                FontCollection?.Dispose();
+                if (_gdiFontHandle != IntPtr.Zero)
+                {
+                    RemoveFontMemResourceEx(_gdiFontHandle);
+                    _gdiFontHandle = IntPtr.Zero;
+                }
+
                 if (_fontData != IntPtr.Zero)
                 {
                     Marshal.FreeCoTaskMem(_fontData);
                     _fontData = IntPtr.Zero;
                 }
-
-                if (FontCollection != null)
-                    FontCollection.Dispose();
-
-                UiFamily = FontFamily.GenericMonospace;
             }
         }
 
-        public static Font Create(float size, FontStyle style)
+        private static Font Create(float size, FontStyle style)
         {
             string key = size.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + (int)style;
             if (!FontCache.TryGetValue(key, out Font font))
@@ -94,7 +96,7 @@ namespace SimpleScreenRecorder
         internal static Font Resolve(Font font)
         {
             // Consolas is the designer's stock fallback for the bundled font.
-            return string.Equals(font.FontFamily.Name, "Consolas", StringComparison.OrdinalIgnoreCase)
+            return UiFamily != null && string.Equals(font.FontFamily.Name, "Consolas", StringComparison.OrdinalIgnoreCase)
                 ? Create(font.Size, font.Style)
                 : font;
         }
@@ -116,5 +118,9 @@ namespace SimpleScreenRecorder
             uint fontDataSize,
             IntPtr reserved,
             out uint numberOfFonts);
+
+        [DllImport("gdi32.dll", ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool RemoveFontMemResourceEx(IntPtr handle);
     }
 }

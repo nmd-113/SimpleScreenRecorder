@@ -106,6 +106,54 @@ namespace SimpleScreenRecorder.Properties {
                 this["CodecSelection"] = value;
             }
         }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string EncoderSelection {
+            get {
+                return ((string)(this["EncoderSelection"]));
+            }
+            set {
+                this["EncoderSelection"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool FragmentedMp4 {
+            get {
+                return ((bool)(this["FragmentedMp4"]));
+            }
+            set {
+                this["FragmentedMp4"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("0")]
+        public int OutputResolution {
+            get {
+                return ((int)(this["OutputResolution"]));
+            }
+            set {
+                this["OutputResolution"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool UseLightTheme {
+            get {
+                return ((bool)(this["UseLightTheme"]));
+            }
+            set {
+                this["UseLightTheme"] = value;
+            }
+        }
         
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]

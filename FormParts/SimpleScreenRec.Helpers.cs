@@ -99,6 +99,7 @@ namespace SimpleScreenRecorder
                 areaStatusLabel.Text = $"Area: {_selectedRecordingRegion.Value.Width}x{_selectedRecordingRegion.Value.Height}";
 
             UpdateSelectedAreaOverlay();
+            UpdateOutputResolution();
         }
 
         private void UpdateSelectedAreaOverlay()
@@ -155,6 +156,9 @@ namespace SimpleScreenRecorder
             comboBoxMic.Enabled = enabled;
             comboBoxMonitor.Enabled = enabled;
             comboBoxCodec.Enabled = enabled;
+            comboBoxEncoder.Enabled = enabled;
+            comboBoxFileFormat.Enabled = enabled;
+            comboBoxResolution.Enabled = enabled;
             comboBoxFps.Enabled = enabled;
             trackBarQuality.Enabled = enabled;
             cbrCheck.Enabled = enabled;
@@ -162,7 +166,7 @@ namespace SimpleScreenRecorder
             countdownChkBox.Enabled = enabled;
             hideonrecordChkBox.Enabled = enabled;
             cbRecordSystemAudio.Enabled = enabled;
-            lblStatus.ForeColor = enabled ? Color.White : Color.Red;
+            lblStatus.ForeColor = enabled ? StatusTextColor : RecordingStatusColor;
 
             if (startRecordingToolStripMenuItem != null)
                 startRecordingToolStripMenuItem.Enabled = canUsePrimaryAction;
@@ -192,17 +196,17 @@ namespace SimpleScreenRecorder
 
         private void UpdatePrimaryActionUi()
         {
-            string buttonText = "Start Recording (F9)";
+            string buttonText = "Start recording (F9)";
             string menuText = "Start Recording";
 
             if (_captureState == CaptureState.Paused)
             {
-                buttonText = "Resume Recording (F9)";
+                buttonText = "Resume recording (F9)";
                 menuText = "Resume Recording";
             }
             else if (_captureState == CaptureState.Recording)
             {
-                buttonText = "Pause Recording (F9)";
+                buttonText = "Pause recording (F9)";
                 menuText = "Pause Recording";
             }
 
@@ -220,7 +224,7 @@ namespace SimpleScreenRecorder
         private void FlashLabel(Label label, bool enabled, int interval = 500)
         {
             _flashTimer?.Stop();
-            label.ForeColor = enabled ? Color.Red : Color.White;
+            label.ForeColor = enabled ? RecordingStatusColor : StatusTextColor;
             if (!enabled)
                 return;
 
@@ -228,7 +232,7 @@ namespace SimpleScreenRecorder
             {
                 _flashTimer = new Timer(components);
                 _flashTimer.Tick += (sender, args) =>
-                    label.ForeColor = label.ForeColor == Color.Red ? Color.White : Color.Red;
+                    label.ForeColor = label.ForeColor == RecordingStatusColor ? StatusTextColor : RecordingStatusColor;
             }
             _flashTimer.Interval = interval;
             _flashTimer.Start();
@@ -236,9 +240,9 @@ namespace SimpleScreenRecorder
 
         #endregion
 
-        #region Basic UI Events
+        #region Recording Folder
 
-        private void BtnBrowse_Click(object sender, EventArgs e)
+        private void BrowseRecordingFolder()
         {
             _isChoosingFolder = true;
             try
@@ -264,7 +268,7 @@ namespace SimpleScreenRecorder
 
         #region Area Selection
 
-        private void BtnSelectArea_Click(object sender, EventArgs e)
+        private void SelectRecordingArea()
         {
             Screen currentScreen = GetSelectedAreaScreen();
             Rectangle initialBounds = currentScreen == null
@@ -297,7 +301,7 @@ namespace SimpleScreenRecorder
             }
         }
 
-        private void BtnClearArea_Click(object sender, EventArgs e)
+        private void ClearRecordingArea()
         {
             _selectedRecordingRegion = null;
             _selectedAreaDisplayDeviceName = null;
@@ -361,15 +365,6 @@ namespace SimpleScreenRecorder
         #endregion
 
         #region Window Chrome
-
-        private void Handle_Window_Drag(object sender, MouseEventArgs e)
-        {
-            if (_runtimeInitialized && e.Button == MouseButtons.Left)
-            {
-                ReleaseCapture();
-                SendMessage(Handle, WM_NCLBUTTONDOWN, HT_CAPTION, 0);
-            }
-        }
 
         protected override void OnVisibleChanged(EventArgs e)
         {

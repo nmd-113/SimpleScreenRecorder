@@ -46,6 +46,7 @@ namespace SimpleScreenRecorder
             public int DisplayGeneration;
             public string DisplayDeviceName;
             public string DisplayWarning;
+            public string EncoderName;
         }
 
         private sealed class RecordingOutcome
@@ -69,11 +70,6 @@ namespace SimpleScreenRecorder
         private bool _isShowingRecordingResult;
         private System.Windows.Forms.Timer _captureWaitWarningTimer;
         private int _displayGeneration;
-
-        private async void BtnStart_Click(object sender, EventArgs e)
-        {
-            await HandlePrimaryRecordingActionAsync(sender, e);
-        }
 
         private async Task HandlePrimaryRecordingActionAsync(object sender, EventArgs e)
         {
@@ -106,6 +102,7 @@ namespace SimpleScreenRecorder
             EventHandler<RecordingFailedEventArgs> onFailed = null;
             EventHandler<RecordingCompleteEventArgs> onComplete = null;
             EventHandler<RecordingStatusEventArgs> onStatus = null;
+            string outputPath = null;
 
             try
             {
@@ -125,7 +122,7 @@ namespace SimpleScreenRecorder
 
                 startup.ThrowIfCancellationRequested();
                 string outputFolder = txtPath.Text;
-                string outputPath = await Task.Run(() => ResolveOutputPath(outputFolder), startup);
+                outputPath = await Task.Run(() => ResolveOutputPath(outputFolder), startup);
                 startup.ThrowIfCancellationRequested();
                 var options = BuildRecorderOptions(session);
 
@@ -134,10 +131,15 @@ namespace SimpleScreenRecorder
 
                 onFailed = (sender, args) => session.Terminal.TrySetResult(
                     new RecordingOutcome(string.IsNullOrWhiteSpace(args.FilePath) ? outputPath : args.FilePath,
-                        args.Error ?? "The recorder reported a failure."));
+                        DescribeRecordingFailure(args.Error)));
                 onComplete = (sender, args) => session.Terminal.TrySetResult(
                     new RecordingOutcome(string.IsNullOrWhiteSpace(args.FilePath) ? outputPath : args.FilePath));
-                onStatus = (sender, args) => TryBeginInvoke(() => ApplyRecorderStatus(session, args.Status));
+                onStatus = (sender, args) => TryBeginInvoke(() =>
+                {
+                    if (session.EncoderName == null && !string.IsNullOrWhiteSpace(args.ActiveVideoEncoderName))
+                        session.EncoderName = args.ActiveVideoEncoderName;
+                    ApplyRecorderStatus(session, args.Status);
+                });
                 session.Recorder.OnRecordingFailed += onFailed;
                 session.Recorder.OnRecordingComplete += onComplete;
                 session.Recorder.OnStatusChanged += onStatus;
@@ -163,7 +165,7 @@ namespace SimpleScreenRecorder
             }
             catch (Exception ex)
             {
-                outcome = new RecordingOutcome(null, ex.Message);
+                outcome = new RecordingOutcome(outputPath, ex.Message);
             }
             finally
             {
@@ -281,11 +283,6 @@ namespace SimpleScreenRecorder
 
             RequestRecordingStop(session);
             await session.Finished.Task;
-        }
-
-        private async void BtnStop_Click(object sender, EventArgs e)
-        {
-            await StopRecording(sender, e);
         }
 
         private void RequestRecordingStop(RecordingSession session)
@@ -429,7 +426,10 @@ namespace SimpleScreenRecorder
                 StartTrayRecordingIndicator();
                 lblStatus.Text = !string.IsNullOrWhiteSpace(session.AudioWarning)
                     ? "Status: Recording, check audio"
-                    : session.IsArea ? "Status: Recording selected area..." : "Status: Recording...";
+                    : session.EncoderName != null
+                        ? "Recording · " + session.EncoderName
+                        : session.IsArea ? "Status: Recording selected area..." : "Status: Recording...";
+                toolTip.SetToolTip(lblStatus, session.EncoderName);
                 FlashLabel(lblStatus, true);
                 return;
             }
@@ -445,6 +445,7 @@ namespace SimpleScreenRecorder
             switch (state)
             {
                 case CaptureState.Idle:
+                    toolTip.SetToolTip(lblStatus, null);
                     lblRecordingTimer.Text = "00:00:00";
                     lblStatus.Text = "Status: Idle";
                     break;
@@ -572,6 +573,17 @@ namespace SimpleScreenRecorder
             return message.Length > 255 ? message.Substring(0, 252) + "..." : message;
         }
 
+        private static string DescribeRecordingFailure(string error)
+        {
+            if (string.IsNullOrWhiteSpace(error))
+                return "The recorder reported a failure.";
+
+            const string encoderInitializationError = "Selected video encoder could not be initialized";
+            return error.IndexOf(encoderInitializationError, StringComparison.Ordinal) >= 0
+                ? JoinMessages("Choose another encoder or change the resolution, FPS, or quality mode.", error)
+                : error;
+        }
+
         private RecorderOptions BuildRecorderOptions(RecordingSession session)
         {
             var options = GetSelectedMonitorOptions(session);
@@ -603,8 +615,11 @@ namespace SimpleScreenRecorder
                 Quality = GetEncoderQuality(qualityLevel),
                 IsFixedFramerate = true,
                 IsHardwareEncodingEnabled = true,
+                IsFragmentedMp4Enabled = UseFragmentedMp4,
+                IsMp4FastStartEnabled = !UseFragmentedMp4,
                 Encoder = GetVideoEncoder(Convert.ToString(comboBoxCodec.SelectedItem))
             };
+            ApplyEncoderChoice(options.VideoEncoderOptions, session);
             return options;
         }
 
@@ -649,13 +664,28 @@ namespace SimpleScreenRecorder
                 source.SourceRect = new ScreenRect(region.Left, region.Top, region.Width, region.Height);
             }
 
+            var outputOptions = new OutputOptions { RecorderMode = RecorderMode.Video };
+            if (SelectedOutputHeight > 0)
+            {
+                Screen screen = Array.Find(Screen.AllScreens, candidate => DeviceIdEquals(candidate.DeviceName, display.DeviceName));
+                Size input = localRegion?.Size ?? screen?.Bounds.Size ?? Size.Empty;
+                Size size = GetOutputSize(input, SelectedOutputHeight);
+                if (size.IsEmpty)
+                    throw new InvalidOperationException("The selected display resolution is unavailable. Select an active monitor.");
+
+                outputOptions.OutputFrameSize = new ScreenSize(size.Width, size.Height);
+                // The assigned size already preserves the aspect ratio to the nearest even pixels.
+                // Fill avoids undefined edge pixels caused by a second round of aspect rounding.
+                outputOptions.Stretch = StretchMode.Fill;
+            }
+
             return new RecorderOptions
             {
                 SourceOptions = new SourceOptions
                 {
                     RecordingSources = new List<RecordingSourceBase> { source }
                 },
-                OutputOptions = new OutputOptions { RecorderMode = RecorderMode.Video }
+                OutputOptions = outputOptions
             };
         }
 
@@ -696,10 +726,5 @@ namespace SimpleScreenRecorder
                 elapsed.Ticks / TimeSpan.TicksPerHour, elapsed.Minutes, elapsed.Seconds);
         }
 
-        private void RecordingTimer_Tick(object sender, EventArgs e)
-        {
-            if (_recordingSession != null)
-                lblRecordingTimer.Text = FormatRecordingTime(_recordingSession.Clock.Elapsed);
-        }
     }
 }
