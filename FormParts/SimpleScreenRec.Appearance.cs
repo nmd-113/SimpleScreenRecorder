@@ -117,6 +117,10 @@ namespace SimpleScreenRecorder
             };
         }
 
+        private bool _windowFitPending;
+        private bool _movingWindow;
+        private Rectangle _fittedWorkArea;
+
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
@@ -126,13 +130,42 @@ namespace SimpleScreenRecorder
         protected override void OnLocationChanged(EventArgs e)
         {
             base.OnLocationChanged(e);
-            FitMainWindow();
+            if (_runtimeInitialized && Visible && !_movingWindow &&
+                Screen.FromControl(this).WorkingArea != _fittedWorkArea)
+                QueueWindowFit();
+        }
+
+        protected override void OnResizeBegin(EventArgs e)
+        {
+            _movingWindow = true;
+            base.OnResizeBegin(e);
+        }
+
+        protected override void OnResizeEnd(EventArgs e)
+        {
+            _movingWindow = false;
+            base.OnResizeEnd(e);
+            QueueWindowFit();
         }
 
         protected override void OnDpiChanged(DpiChangedEventArgs e)
         {
             base.OnDpiChanged(e);
-            FitMainWindow();
+            // Let WinForms finish scaling the children and positioning the window.
+            QueueWindowFit();
+        }
+
+        private void QueueWindowFit()
+        {
+            if (!_runtimeInitialized || _movingWindow || _windowFitPending || !IsHandleCreated)
+                return;
+
+            _windowFitPending = TryBeginInvoke(() =>
+            {
+                _windowFitPending = false;
+                if (!_movingWindow)
+                    FitMainWindow();
+            });
         }
 
         private void FitMainWindow()
@@ -140,7 +173,8 @@ namespace SimpleScreenRecorder
             if (!_runtimeInitialized || !Visible || WindowState != FormWindowState.Normal)
                 return;
 
-            Size available = Screen.FromControl(this).WorkingArea.Size;
+            _fittedWorkArea = Screen.FromControl(this).WorkingArea;
+            Size available = _fittedWorkArea.Size;
             Point scroll = contentPanel.AutoScrollPosition;
             int width = audioOptionsSection.Right - scroll.X + FluentPaint.Scale(this, 20);
             int height = topBar.Height + statusSection.Bottom - scroll.Y + FluentPaint.Scale(this, 22);

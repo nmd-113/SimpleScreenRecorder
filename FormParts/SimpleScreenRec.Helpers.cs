@@ -1,7 +1,6 @@
 using System;
 using System.Drawing;
 using System.IO;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace SimpleScreenRecorder
@@ -19,14 +18,11 @@ namespace SimpleScreenRecorder
         private Timer _flashTimer;
         private SelectedAreaOverlayForm _selectedAreaOverlay;
 
-        [DllImport("dwmapi.dll")]
-        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
-
         #endregion
 
         #region Path Helpers
 
-        private string ResolveOutputPath(string currentPathText)
+        private string ResolveOutputPath(string currentPathText, string extension)
         {
             if (string.IsNullOrWhiteSpace(currentPathText))
                 throw new IOException("Choose a folder for the recording.");
@@ -35,7 +31,7 @@ namespace SimpleScreenRecorder
             if (!Directory.Exists(directory))
                 throw new DirectoryNotFoundException("The selected recording folder is unavailable: " + directory);
 
-            string fileName = $"Recording_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}.mp4";
+            string fileName = $"Recording_{DateTime.Now:yyyyMMdd_HHmmss}_{Guid.NewGuid():N}{extension}";
             return Path.Combine(directory, fileName);
         }
 
@@ -89,7 +85,7 @@ namespace SimpleScreenRecorder
 
         private void UpdateAreaSelectionUi()
         {
-            btnClearArea.Enabled = _captureState == CaptureState.Idle && _selectedRecordingRegion.HasValue;
+            btnClearArea.Enabled = _captureState == CaptureState.Idle && !SelectedFormat.AudioOnly && _selectedRecordingRegion.HasValue;
 
             if (!_selectedRecordingRegion.HasValue)
                 areaStatusLabel.Text = "Area: Full Display";
@@ -107,7 +103,7 @@ namespace SimpleScreenRecorder
             if (!_runtimeInitialized || !IsHandleCreated)
                 return;
 
-            Screen currentScreen = _isSelectingArea || !Visible || WindowState == FormWindowState.Minimized
+            Screen currentScreen = SelectedFormat.AudioOnly || _isSelectingArea || !Visible || WindowState == FormWindowState.Minimized
                 ? null : GetSelectedAreaScreen();
             if (!_selectedRecordingRegion.HasValue || currentScreen == null)
             {
@@ -148,21 +144,22 @@ namespace SimpleScreenRecorder
                 || _captureState == CaptureState.Starting || _captureState == CaptureState.Recording
                 || _captureState == CaptureState.Paused;
 
+            bool videoEnabled = enabled && !SelectedFormat.AudioOnly;
             btnStart.Enabled = canUsePrimaryAction;
             btnStop.Enabled = canStop;
-            btnSelectArea.Enabled = enabled;
-            btnClearArea.Enabled = enabled && _selectedRecordingRegion.HasValue;
+            btnSelectArea.Enabled = videoEnabled;
+            btnClearArea.Enabled = videoEnabled && _selectedRecordingRegion.HasValue;
             btnBrowse.Enabled = enabled;
             comboBoxMic.Enabled = enabled;
-            comboBoxMonitor.Enabled = enabled;
-            comboBoxCodec.Enabled = enabled;
-            comboBoxEncoder.Enabled = enabled;
+            comboBoxMonitor.Enabled = videoEnabled;
+            comboBoxCodec.Enabled = videoEnabled;
+            comboBoxEncoder.Enabled = videoEnabled;
             comboBoxFileFormat.Enabled = enabled;
-            comboBoxResolution.Enabled = enabled;
-            comboBoxFps.Enabled = enabled;
-            trackBarQuality.Enabled = enabled;
-            cbrCheck.Enabled = enabled;
-            vbrCheck.Enabled = enabled;
+            comboBoxResolution.Enabled = videoEnabled;
+            comboBoxFps.Enabled = videoEnabled;
+            trackBarQuality.Enabled = videoEnabled;
+            cbrCheck.Enabled = videoEnabled;
+            vbrCheck.Enabled = videoEnabled;
             countdownChkBox.Enabled = enabled;
             hideonrecordChkBox.Enabled = enabled;
             cbRecordSystemAudio.Enabled = enabled;
@@ -369,6 +366,8 @@ namespace SimpleScreenRecorder
         protected override void OnVisibleChanged(EventArgs e)
         {
             base.OnVisibleChanged(e);
+            if (Visible)
+                QueueWindowFit();
             UpdateSelectedAreaOverlay();
         }
 
@@ -376,7 +375,7 @@ namespace SimpleScreenRecorder
         {
             if (_runtimeInitialized)
             {
-                CleanupRecordingForm();
+                CleanupTrayRecordingIndicator();
                 DisposeSelectedAreaOverlay();
             }
             base.OnFormClosed(e);

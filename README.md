@@ -3,20 +3,21 @@
 Simple Screen Recorder is a lightweight, portable Windows screen recorder.
 
 Record a full display or a selected area, with Windows audio, microphone audio, or both.
-Save your recordings as MP4 files and control recording with buttons, hotkeys, or the tray menu.
+Save video as MP4, fragmented MP4, MKV, MOV, or AVI. Record audio on its own as
+M4A (AAC), MP3, or WAV (PCM). Control recording with buttons, hotkeys, or the tray menu.
 
 **[Download the latest release](https://github.com/nmd-113/SimpleScreenRecorder/releases/latest)**
 
-![Simple Screen Recorder v1.1.0.6](docs/screenshot.png)
+![Simple Screen Recorder main window](docs/screenshot.png)
 
 ---
 
-## What's new in v1.1.0.6
+## What's new in v1.1.0.7
 
-- Choose H.264 or H.265 and select a compatible GPU or CPU encoder, or let the app choose automatically.
-- Record to standard MP4 or, with H.264, fragmented MP4. Keep the original capture size or cap it at up to 2160p.
-- Switch between dark and light themes using the title bar. The app remembers your choice.
-- Use the separate **Hide** and **Minimize** icons to choose where the window stays available. The refreshed layout also keeps dropdown text steady when focus changes.
+- Save video as MKV, MOV, or AVI using the existing video encoder. If conversion fails, the original MP4 is kept.
+- Record Windows audio, a microphone, or both to M4A (AAC), MP3, or WAV (PCM) without screen capture. If audio conversion fails, the original WAV is kept.
+- Improved per-monitor DPI scaling for the main window, dropdowns, and area selector. Windows 11 uses native rounded corners and Windows 10 uses a lightweight fallback.
+- Improved audio device handling, recording finalization, and checks for incomplete MP4 files.
 
 ## Main Features
 
@@ -26,7 +27,7 @@ Save your recordings as MP4 files and control recording with buttons, hotkeys, o
 - Record microphone audio
 - Choose H.264 or H.265 video
 - Select a compatible GPU or CPU encoder, or choose automatically
-- Choose standard MP4 or fragmented MP4 and an output resolution
+- Choose a video or audio-only file format and an output resolution for video
 - Switch between dark and light themes with the title-bar icon
 - Choose 15, 30, 60, or 120 FPS
 - Choose video quality level
@@ -56,16 +57,12 @@ again before recording.
 3. Choose your audio options:
    - Windows Audio
    - Microphone
-4. Choose video settings:
-   - FPS
-   - Quality
-   - CBR or VBR
-5. Choose what to record:
-   - Choose a monitor to record its full display.
-   - Click **Select Area** to record only part of the screen.
-6. Under **Recording Output**, choose the codec, encoder, file format, and resolution.
-7. Click **Start Recording** or press **F9**.
-8. Click **Stop Recording** or press **F10**. Wait for the save to finish before
+4. Under **Recording Output**, choose the **File Format**. For video, choose
+   the codec, encoder, and resolution, then set the FPS, quality, and CBR or VBR mode.
+5. For video, choose a monitor to record its full display, or click **Select Area**
+   to record only part of the screen.
+6. Click **Start Recording** or press **F9**.
+7. Click **Stop Recording** or press **F10**. Wait for the save to finish before
    closing the app. **F10** also cancels the optional countdown.
 
 While recording, click **Pause Recording** or press **F9** to pause. Click
@@ -127,8 +124,19 @@ the dedicated GPU has no matching encoder. Available CPU encoders appear by
 name. If your chosen encoder fails to start, try a different encoder, frame
 rate, resolution, or quality mode.
 
-**MP4** is the default. With H.264, **Fragmented MP4** is also available and
-saves video in fragments inside the `.mp4` container. **Original** keeps the
+**MP4** is the default. **Fragmented MP4** and **AVI** are available with H.264.
+**MKV** and **MOV** support H.264 and H.265. MKV, MOV, and AVI use the existing
+video encoder and repackage its output without re-encoding. Player support for
+H.264 and AAC in AVI varies. If repackaging fails, the original MP4 is kept.
+
+Select **M4A (AAC)**, **MP3**, or **WAV (PCM)** in the same **File Format** dropdown
+to record audio without capturing the display. Enable **Windows Audio**, select
+a microphone, or use both. Video settings are disabled during audio-only capture.
+If M4A or MP3 conversion fails, the original WAV is kept.
+If Windows requests shutdown while a recording is active, the app attempts to
+finish the original MP4 or WAV and skips or stops any format conversion.
+
+For video, **Original** keeps the
 capture size, adjusted to even pixel dimensions when needed. Presets run from
 720p up to 2160p (3840 × 2160) and fit the display or selected area inside the
 chosen size while keeping its aspect ratio and avoiding upscaling.
@@ -170,7 +178,7 @@ You can:
 
 ## Requirements
 
-- Windows x64
+- Windows 10 or Windows 11 (x64)
 - .NET Framework 4.8
 - The x64 Visual C++ runtime and Windows Media Foundation used by ScreenRecorderLib
 
@@ -193,7 +201,11 @@ antivirus vendor before running the app.
 - Selected-area recording works best when the selected area is fully inside one monitor.
 - If the selected area crosses multiple monitors, the app records the largest usable portion on one display.
 - If Windows reports a display change during capture, the recorder stops and saves the current file.
+- If the graphics device is lost while using a selected encoder, the app ends
+  the recording and attempts to save the frames already captured.
 - If an audio source cannot be confirmed at startup, the app shows a warning with the result.
+- If a selected microphone is unavailable, the recorder leaves that input silent
+  in video recordings or reports a startup error in audio-only mode.
 - H.265 support depends on your PC/GPU.
 
 ---
@@ -207,6 +219,8 @@ The build generates `bin\x64\Release\SimpleScreenRecorder.exe`. The library,
 license notices, and debugging symbols are embedded. Distribute this one EXE.
 See [the native build instructions](native/README.md) to rebuild the bundled
 recording library and its encoder selection patch.
+See [the format tool build instructions](native/format-tool.md) for the bundled
+FFmpeg and LAME sources and configuration.
 
 Open `SimpleScreenRec.cs` and `RegionSelectorForm.cs` with **View Designer** to
 edit the forms. The Designer uses Consolas. The app loads its embedded
@@ -221,3 +235,5 @@ The application is distributed under the [MIT License](LICENSE.txt).
 Recording is powered by [ScreenRecorderLib 6.5.1](https://github.com/sskodje/ScreenRecorderLib),
 licensed under [MIT](Resources/ScreenRecorderLib-LICENSE.txt). The embedded JetBrains
 Mono font uses the [SIL Open Font License](Resources/JetBrainsMono-OFL.txt).
+See the licenses for the bundled [FFmpeg format tool](Resources/FFmpeg-LGPL.txt)
+and [LAME MP3 encoder](Resources/LAME-LICENSE.txt).

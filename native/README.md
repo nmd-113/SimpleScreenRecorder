@@ -2,8 +2,11 @@
 
 SimpleScreenRecorder embeds an x64 build of ScreenRecorderLib. The source revision is
 [ScreenRecorderLib v6.5.1](https://github.com/sskodje/ScreenRecorderLib/tree/042537b2153e1bf202f53c96ab478ec3d4eca030).
-The checked-in patch adds explicit Media Foundation video encoder selection while
-keeping the MP4 writer and audio path in the existing library.
+The checked-in patch adds explicit Media Foundation video encoder selection and
+an audio-only WAV mode that reuses the WASAPI capture and mixing code.
+It also fixes startup failure handling, silent packets, and endpoint changes
+in WASAPI. An unavailable explicitly selected microphone is never replaced
+with the default microphone.
 
 Use Visual Studio 2022 with the Desktop development with C++ workload, the v143
 C++/CLI and ATL components, the .NET Framework 4.8 Developer Pack, and Windows SDK

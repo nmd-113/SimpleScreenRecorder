@@ -65,14 +65,7 @@
     <Reference Include="System" />
     <Reference Include="System.Configuration" />
     <Reference Include="System.Core" />
-    <Reference Include="System.Xaml" />
-    <Reference Include="System.Xml.Linq" />
-    <Reference Include="System.Data.DataSetExtensions" />
-    <Reference Include="Microsoft.CSharp" />
-    <Reference Include="System.Data" />
-    <Reference Include="System.Deployment" />
     <Reference Include="System.Drawing" />
-    <Reference Include="System.Net.Http" />
     <Reference Include="System.Windows.Forms" />
     <Reference Include="System.Xml" />
   </ItemGroup>
@@ -104,7 +97,9 @@
     <Compile Include="FormParts\SimpleScreenRec.Output.cs">
       <SubType>Form</SubType>
     </Compile>
+    <Compile Include="FormParts\SimpleScreenRec.Formats.cs" />
     <Compile Include="VideoEncoderDiscovery.cs" />
+    <Compile Include="WindowCorners.cs" />
     <Compile Include="FormParts\SimpleScreenRec.RecordingFile.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -162,8 +157,11 @@
     </Compile>
   </ItemGroup>
   <ItemGroup>
-    <None Include="Resources\icon_naetech_small.png" />
     <EmbeddedResource Include="Resources\ScreenRecorderLib.dll" />
+    <EmbeddedResource Include="Properties\WinForms.config" />
+    <EmbeddedResource Include="Resources\ffmpeg.exe.gz" />
+    <EmbeddedResource Include="Resources\FFmpeg-LGPL.txt" />
+    <EmbeddedResource Include="Resources\LAME-LICENSE.txt" />
     <EmbeddedResource Include="Resources\ScreenRecorderLib-LICENSE.txt" />
     <EmbeddedResource Include="Resources\JetBrainsMono-Regular.ttf">
       <LogicalName>SimpleScreenRecorder.Resources.JetBrainsMono-Regular.ttf</LogicalName>

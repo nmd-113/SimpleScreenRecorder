@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -16,9 +17,16 @@ namespace SimpleScreenRecorder
     internal static class Program
     {
         private const string TempFolderPrefix = "SimpleScreenRecorder_DLLs_";
+        private const string FormatToolName = "ffmpeg.exe";
+        private const string WinFormsConfigName = "WinForms.config";
         private const string DllFileName = "ScreenRecorderLib.dll";
         private const string ResourceName = "SimpleScreenRecorder.Resources.ScreenRecorderLib.dll";
         private static readonly SecurityIdentifier SystemUser = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        private static readonly Lazy<byte[]> FormatToolHash = new Lazy<byte[]>(() =>
+        {
+            using (var resource = OpenEmbeddedFormatTool())
+                return ComputeHash(resource);
+        });
         private static Assembly _recorderLibrary;
 
         internal static string RuntimeDirectory { get; private set; }
@@ -61,6 +69,7 @@ namespace SimpleScreenRecorder
                     RejectSidecarLibrary();
                     CleanupTempFolders(user);
                     RuntimeDirectory = CreatePrivateTempFolder(user);
+                    ConfigureWinFormsDpi();
                     string dllPath = Path.Combine(RuntimeDirectory, DllFileName);
 
                     using (Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName))
@@ -122,6 +131,19 @@ namespace SimpleScreenRecorder
             throw new IOException($"Move {DllFileName} out of the application folder. This EXE contains its own recording library.");
         }
 
+        private static void ConfigureWinFormsDpi()
+        {
+            // .NET Framework needs its WinForms DPI options before the first
+            // WinForms call. Keep the config in the same private folder as the DLL.
+            string path = Path.Combine(RuntimeDirectory, WinFormsConfigName);
+            using (var resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(
+                "SimpleScreenRecorder.Properties.WinForms.config"))
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                resource.CopyTo(file);
+
+            AppDomain.CurrentDomain.SetData("APP_CONFIG_FILE", path);
+        }
+
         private static Assembly ResolveRecorderLibrary(object sender, ResolveEventArgs args)
         {
             return _recorderLibrary != null &&
@@ -169,6 +191,59 @@ namespace SimpleScreenRecorder
             string folder = Path.Combine(Path.GetTempPath(), TempFolderPrefix + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder, security);
             return folder;
+        }
+
+        internal static FileStream OpenFormatTool()
+        {
+            string path = Path.Combine(RuntimeDirectory, FormatToolName);
+            byte[] expectedHash = FormatToolHash.Value;
+            if (!File.Exists(path))
+            {
+                bool created = false;
+                try
+                {
+                    using (var resource = OpenEmbeddedFormatTool())
+                    using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    {
+                        created = true;
+                        resource.CopyTo(output);
+                    }
+                }
+                catch
+                {
+                    if (created)
+                    {
+                        try { File.Delete(path); }
+                        catch (Exception ex) when (IsFileAccessError(ex))
+                        {
+                            Debug.WriteLine("Partial format tool cleanup deferred: " + ex.Message);
+                        }
+                    }
+                    throw;
+                }
+            }
+
+            var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            try
+            {
+                if (!expectedHash.SequenceEqual(ComputeHash(file)))
+                    throw new IOException("The extracted format tool failed its integrity check.");
+                return file;
+            }
+            catch
+            {
+                file.Dispose();
+                throw;
+            }
+        }
+
+        private static GZipStream OpenEmbeddedFormatTool()
+        {
+            Stream resource = Assembly.GetExecutingAssembly().GetManifestResourceStream(
+                "SimpleScreenRecorder.Resources.ffmpeg.exe.gz");
+            if (resource == null)
+                throw new IOException("The embedded format tool was not found.");
+            return new GZipStream(resource, CompressionMode.Decompress);
         }
 
         private static byte[] ComputeHash(Stream stream)
@@ -227,7 +302,9 @@ namespace SimpleScreenRecorder
                     bool isLog = name.StartsWith("audio-", StringComparison.Ordinal)
                         && name.EndsWith(".log", StringComparison.Ordinal)
                         && Guid.TryParseExact(Path.GetFileNameWithoutExtension(name).Substring(6), "N", out _);
-                    if ((!isLog && !string.Equals(name, DllFileName, StringComparison.OrdinalIgnoreCase))
+                    if ((!isLog && !string.Equals(name, DllFileName, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(name, FormatToolName, StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(name, WinFormsConfigName, StringComparison.OrdinalIgnoreCase))
                         || (File.GetAttributes(entry) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
                         return;
                 }

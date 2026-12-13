@@ -15,8 +15,8 @@ namespace SimpleScreenRecorder
                 using (var reader = new BinaryReader(stream))
                 {
                     bool hasFileType = false;
-                    bool hasVideo = false;
-                    bool hasMediaData = false;
+                    ulong sampleBytes = 0;
+                    ulong mediaBytes = 0;
                     bool fragmentHasVideo = false;
                     bool hasVideoFragment = false;
                     bool fragmentPending = false;
@@ -33,7 +33,7 @@ namespace SimpleScreenRecorder
                         else if (type == 0x6d646174) // mdat
                         {
                             long dataBytes = end - stream.Position;
-                            hasMediaData |= dataBytes > 0;
+                            mediaBytes += (ulong)dataBytes;
                             if (fragmentPending)
                             {
                                 if (fragmentBytes == 0 || dataBytes < fragmentBytes)
@@ -45,7 +45,7 @@ namespace SimpleScreenRecorder
                         else if (type == 0x6d6f6f76) // moov
                         {
                             long movieStart = stream.Position;
-                            hasVideo |= ContainsVideoTrack(reader, end);
+                            sampleBytes = Math.Max(sampleBytes, ReadMovieSampleBytes(reader, end));
                             stream.Position = movieStart;
                             fragmentVideoTrack = ReadFragmentedVideoTrack(reader, end);
                             stream.Position = movieStart;
@@ -61,7 +61,8 @@ namespace SimpleScreenRecorder
 
                         stream.Position = end;
                     }
-                    return hasFileType && !fragmentPending && ((hasVideo && hasMediaData) || hasVideoFragment);
+                    return hasFileType && !fragmentPending && (hasVideoFragment ||
+                        (sampleBytes != 0 && mediaBytes >= sampleBytes));
                 }
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
@@ -71,32 +72,40 @@ namespace SimpleScreenRecorder
             }
         }
 
-        private static bool ContainsVideoTrack(BinaryReader reader, long movieEnd)
+        private static ulong ReadMovieSampleBytes(BinaryReader reader, long movieEnd)
         {
             Stream stream = reader.BaseStream;
+            bool hasVideo = false;
+            ulong total = 0;
             while (TryReadMp4Box(reader, movieEnd, out uint type, out long trackEnd))
             {
                 if (type == 0x7472616b // trak
-                    && FindMp4Box(reader, trackEnd, 0x6d646961, out long mediaEnd) // mdia
-                    && ContainsVideoSamples(reader, mediaEnd))
-                    return true;
+                    && FindMp4Box(reader, trackEnd, 0x6d646961, out long mediaEnd)) // mdia
+                {
+                    long mediaStart = stream.Position;
+                    uint handler = ReadMediaHandler(reader, mediaEnd);
+                    if (handler == 0x76696465 || handler == 0x736f756e) // vide or soun
+                    {
+                        stream.Position = mediaStart;
+                        ulong bytes = ReadTrackSampleBytes(reader, mediaEnd);
+                        if (ulong.MaxValue - total < bytes)
+                            return 0;
+                        total += bytes;
+                        hasVideo |= handler == 0x76696465 && bytes != 0;
+                    }
+                }
 
                 stream.Position = trackEnd;
             }
-            return false;
+            return hasVideo ? total : 0;
         }
 
-        private static bool ContainsVideoSamples(BinaryReader reader, long mediaEnd)
+        private static ulong ReadTrackSampleBytes(BinaryReader reader, long mediaEnd)
         {
             Stream stream = reader.BaseStream;
-            long mediaStart = stream.Position;
-            if (!IsVideoMedia(reader, mediaEnd))
-                return false;
-
-            stream.Position = mediaStart;
             if (!FindMp4Box(reader, mediaEnd, 0x6d696e66, out long infoEnd) // minf
                 || !FindMp4Box(reader, infoEnd, 0x7374626c, out long tableEnd)) // stbl
-                return false;
+                return 0;
 
             while (TryReadMp4Box(reader, tableEnd, out uint type, out long end))
             {
@@ -108,27 +117,59 @@ namespace SimpleScreenRecorder
                     uint sampleCount = ReadMp4UInt32(reader);
                     long bytesAvailable = end - stream.Position;
                     if (type == 0x7374737a)
-                        return sampleCount > 0 && (sampleSize != 0 || bytesAvailable >= 4L * sampleCount);
+                    {
+                        if (sampleSize != 0)
+                            return (ulong)sampleSize * sampleCount;
+                        if (bytesAvailable < 4L * sampleCount)
+                            return 0;
+
+                        ulong total = 0;
+                        for (uint i = 0; i < sampleCount; i++)
+                            total += ReadMp4UInt32(reader);
+                        return total;
+                    }
 
                     uint fieldBits = sampleSize & 0xff;
-                    return sampleCount > 0 && (fieldBits == 4 || fieldBits == 8 || fieldBits == 16)
-                        && bytesAvailable >= ((long)fieldBits * sampleCount + 7) / 8;
+                    if ((fieldBits != 4 && fieldBits != 8 && fieldBits != 16)
+                        || bytesAvailable < ((long)fieldBits * sampleCount + 7) / 8)
+                        return 0;
+
+                    ulong compactTotal = 0;
+                    if (fieldBits == 4)
+                    {
+                        for (uint i = 0; i < sampleCount / 2; i++)
+                        {
+                            byte packed = reader.ReadByte();
+                            compactTotal += (uint)((packed >> 4) + (packed & 15));
+                        }
+                        if ((sampleCount & 1) != 0)
+                            compactTotal += (uint)(reader.ReadByte() >> 4);
+                    }
+                    else
+                    {
+                        for (uint i = 0; i < sampleCount; i++)
+                        {
+                            uint value = reader.ReadByte();
+                            compactTotal += fieldBits == 8 ? value : (value << 8) | reader.ReadByte();
+                        }
+                    }
+                    return compactTotal;
                 }
 
                 stream.Position = end;
             }
-            return false;
+            return 0;
         }
 
-        private static bool IsVideoMedia(BinaryReader reader, long mediaEnd)
+        private static uint ReadMediaHandler(BinaryReader reader, long mediaEnd)
         {
             Stream stream = reader.BaseStream;
             if (!FindMp4Box(reader, mediaEnd, 0x68646c72, out long handlerEnd) // hdlr
                 || handlerEnd - stream.Position < 12)
-                return false;
+                return 0;
 
             stream.Position += 8; // version, flags, and predefined field
-            return ReadMp4UInt32(reader) == 0x76696465; // vide
+            return ReadMp4UInt32(reader);
         }
 
         private static uint ReadFragmentedVideoTrack(BinaryReader reader, long movieEnd)
@@ -139,7 +180,7 @@ namespace SimpleScreenRecorder
                 long trackStart = stream.Position;
                 if (type == 0x7472616b // trak
                     && FindMp4Box(reader, trackEnd, 0x6d646961, out long mediaEnd) // mdia
-                    && IsVideoMedia(reader, mediaEnd))
+                    && ReadMediaHandler(reader, mediaEnd) == 0x76696465) // vide
                 {
                     stream.Position = trackStart;
                     if (FindMp4Box(reader, trackEnd, 0x746b6864, out long headerEnd) // tkhd

@@ -29,6 +29,7 @@ namespace SimpleScreenRecorder
         private sealed class RecordingSession
         {
             public readonly CancellationTokenSource StartupCancellation = new CancellationTokenSource();
+            public readonly CancellationTokenSource ConversionCancellation = new CancellationTokenSource();
             public readonly TaskCompletionSource<RecordingOutcome> Terminal =
                 new TaskCompletionSource<RecordingOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
             public readonly TaskCompletionSource<bool> Finished =
@@ -36,13 +37,14 @@ namespace SimpleScreenRecorder
             public readonly Stopwatch Clock = new Stopwatch();
 
             public Recorder Recorder;
+            public RecordingFormat Format;
+            public bool HasAudio;
             public RecordingAudioDiagnostics AudioDiagnostics;
             public bool IsArea;
             public bool ObservedFirstFrame;
             public bool StopRequested;
             public bool RecordReturned;
             public string AudioWarning;
-            public bool MicrophoneFellBack;
             public int DisplayGeneration;
             public string DisplayDeviceName;
             public string DisplayWarning;
@@ -60,7 +62,7 @@ namespace SimpleScreenRecorder
             public string FilePath { get; }
             public string Error { get; }
             public bool FileAvailable { get; set; }
-            public bool VideoVerified { get; set; }
+            public bool MediaVerified { get; set; }
         }
 
         private const int MinRegionWidth = 100;
@@ -94,7 +96,8 @@ namespace SimpleScreenRecorder
         {
             var session = new RecordingSession
             {
-                IsArea = _selectedRecordingRegion.HasValue,
+                Format = SelectedFormat,
+                IsArea = !SelectedFormat.AudioOnly && _selectedRecordingRegion.HasValue,
                 DisplayGeneration = Volatile.Read(ref _displayGeneration)
             };
             _recordingSession = session;
@@ -103,6 +106,7 @@ namespace SimpleScreenRecorder
             EventHandler<RecordingCompleteEventArgs> onComplete = null;
             EventHandler<RecordingStatusEventArgs> onStatus = null;
             string outputPath = null;
+            string finalPath = null;
 
             try
             {
@@ -122,7 +126,10 @@ namespace SimpleScreenRecorder
 
                 startup.ThrowIfCancellationRequested();
                 string outputFolder = txtPath.Text;
-                outputPath = await Task.Run(() => ResolveOutputPath(outputFolder), startup);
+                finalPath = await Task.Run(() => ResolveOutputPath(outputFolder, session.Format.Extension), startup);
+                outputPath = session.Format.RequiresConversion
+                    ? Path.ChangeExtension(finalPath, session.Format.AudioOnly ? ".wav" : ".mp4")
+                    : finalPath;
                 startup.ThrowIfCancellationRequested();
                 var options = BuildRecorderOptions(session);
 
@@ -145,10 +152,11 @@ namespace SimpleScreenRecorder
                 session.Recorder.OnStatusChanged += onStatus;
 
                 SetCaptureState(CaptureState.Starting);
-                VerifyCaptureDisplay(session);
+                if (!session.Format.AudioOnly)
+                    VerifyCaptureDisplay(session);
                 await Task.Run(() =>
                 {
-                    if (session.DisplayGeneration != Volatile.Read(ref _displayGeneration))
+                    if (!session.Format.AudioOnly && session.DisplayGeneration != Volatile.Read(ref _displayGeneration))
                         throw new InvalidOperationException("The display configuration changed. Review the capture selection and start again.");
                     session.Recorder.Record(outputPath);
                 }, startup);
@@ -200,10 +208,7 @@ namespace SimpleScreenRecorder
                             {
                                 if (session.RecordReturned)
                                 {
-                                    string finalWarning = session.AudioDiagnostics.GetWarning();
-                                    session.AudioWarning = session.MicrophoneFellBack
-                                        ? JoinMessages(session.AudioWarning, finalWarning)
-                                        : finalWarning;
+                                    session.AudioWarning = session.AudioDiagnostics.GetWarning();
                                 }
                             }
                             finally
@@ -222,19 +227,26 @@ namespace SimpleScreenRecorder
                     {
                         if (outcome != null && !string.IsNullOrWhiteSpace(outcome.FilePath))
                         {
-                            await Task.Run(() =>
-                            {
-                                outcome.FileAvailable = File.Exists(outcome.FilePath);
-                                outcome.VideoVerified = outcome.FileAvailable && HasFinalizedVideo(outcome.FilePath);
-                            });
+                            RecordingOutcome captured = outcome;
+                            outcome = await Task.Run(() => FinalizeOutput(session, captured, finalPath));
                         }
                     }
                     catch (Exception ex)
                     {
                         Debug.WriteLine("Could not verify the completed recording: " + ex.Message);
+                        if (outcome != null)
+                        {
+                            outcome = new RecordingOutcome(outcome.FilePath,
+                                JoinMessages(outcome.Error, "Could not finish saving the recording: " + ex.Message))
+                            {
+                                FileAvailable = File.Exists(outcome.FilePath),
+                                MediaVerified = outcome.MediaVerified
+                            };
+                        }
                     }
 
                     session.StartupCancellation.Dispose();
+                    session.ConversionCancellation.Dispose();
                     _recordingSession = null;
                     _isShowingRecordingResult = true;
                     try
@@ -266,7 +278,7 @@ namespace SimpleScreenRecorder
                     return;
                 }
 
-                if (session.DisplayGeneration == Volatile.Read(ref _displayGeneration) ||
+                if (session.Format.AudioOnly || session.DisplayGeneration == Volatile.Read(ref _displayGeneration) ||
                     session.Terminal.Task.IsCompleted)
                     return;
 
@@ -398,12 +410,6 @@ namespace SimpleScreenRecorder
             try
             {
                 session.AudioWarning = session.AudioDiagnostics.GetWarning();
-                session.MicrophoneFellBack = session.AudioDiagnostics.MicrophoneFellBack;
-                if (session.MicrophoneFellBack)
-                {
-                    RequestRecordingStop(session);
-                    return;
-                }
             }
             catch (Exception ex)
             {
@@ -427,7 +433,7 @@ namespace SimpleScreenRecorder
                 lblStatus.Text = !string.IsNullOrWhiteSpace(session.AudioWarning)
                     ? "Status: Recording, check audio"
                     : session.EncoderName != null
-                        ? "Recording · " + session.EncoderName
+                        ? "Recording Â· " + session.EncoderName
                         : session.IsArea ? "Status: Recording selected area..." : "Status: Recording...";
                 toolTip.SetToolTip(lblStatus, session.EncoderName);
                 FlashLabel(lblStatus, true);
@@ -519,8 +525,8 @@ namespace SimpleScreenRecorder
             string error = outcome.Error;
             if (!exists && string.IsNullOrWhiteSpace(error))
                 error = "The recorder finished, but its output file could not be found.";
-            if (exists && !outcome.VideoVerified)
-                error = JoinMessages(error, "The file was written, but MP4 finalization could not be verified.");
+            if (exists && !outcome.MediaVerified)
+                error = JoinMessages(error, "The file was written, but its media could not be verified.");
 
             if (exists)
             {
@@ -531,7 +537,7 @@ namespace SimpleScreenRecorder
 
             bool failed = !string.IsNullOrWhiteSpace(error);
             bool warning = !string.IsNullOrWhiteSpace(warningMessage);
-            string savedStatus = !outcome.VideoVerified ? "Saved file could not be verified" : "Partial recording saved";
+            string savedStatus = !outcome.MediaVerified ? "Saved file could not be verified" : "Saved with an error";
             lblStatus.Text = failed
                 ? (exists ? "Status: " + savedStatus : "Status: Recording failed")
                 : (warning ? "Status: Saved with a warning" : "Status: Saved");
@@ -539,7 +545,7 @@ namespace SimpleScreenRecorder
             if (_systemShutdownRequested || (_exitRequested && !failed && !warning))
                 return;
 
-            string pathTitle = outcome.VideoVerified ? (failed ? "Partial recording saved" : "Recording saved") : "Unverified output file";
+            string pathTitle = outcome.MediaVerified ? "Recording saved" : "Unverified output file";
             string pathMessage = exists ? pathTitle + ":\n" + path : null;
             string message = JoinMessages(JoinMessages(error, warningMessage), pathMessage);
             string title = failed ? "Recording Error" : warning ? "Recording Saved With Warning" : "Recording Complete";
@@ -586,12 +592,17 @@ namespace SimpleScreenRecorder
 
         private RecorderOptions BuildRecorderOptions(RecordingSession session)
         {
-            var options = GetSelectedMonitorOptions(session);
+            var options = session.Format.AudioOnly
+                ? new RecorderOptions { OutputOptions = new OutputOptions { RecorderMode = RecorderMode.Audio } }
+                : GetSelectedMonitorOptions(session);
             if (!TryGetSelectedMicrophoneDeviceId(out string microphone))
                 throw new InvalidOperationException("The selected microphone is unavailable. Select it again or choose None.");
 
             bool systemAudio = cbRecordSystemAudio.Checked;
             bool useMicrophone = !string.IsNullOrWhiteSpace(microphone);
+            session.HasAudio = useMicrophone || systemAudio;
+            if (session.Format.AudioOnly && !session.HasAudio)
+                throw new InvalidOperationException("Select a microphone or enable Windows Audio to record audio.");
             options.AudioOptions = new AudioOptions
             {
                 IsAudioEnabled = useMicrophone || systemAudio,
@@ -607,6 +618,9 @@ namespace SimpleScreenRecorder
             if (session.AudioDiagnostics != null)
                 options.LogOptions = session.AudioDiagnostics.Options;
 
+            if (session.Format.AudioOnly)
+                return options;
+
             int qualityLevel = trackBarQuality.Value;
             options.VideoEncoderOptions = new VideoEncoderOptions
             {
@@ -615,8 +629,8 @@ namespace SimpleScreenRecorder
                 Quality = GetEncoderQuality(qualityLevel),
                 IsFixedFramerate = true,
                 IsHardwareEncodingEnabled = true,
-                IsFragmentedMp4Enabled = UseFragmentedMp4,
-                IsMp4FastStartEnabled = !UseFragmentedMp4,
+                IsFragmentedMp4Enabled = session.Format.Fragmented,
+                IsMp4FastStartEnabled = !session.Format.Fragmented,
                 Encoder = GetVideoEncoder(Convert.ToString(comboBoxCodec.SelectedItem))
             };
             ApplyEncoderChoice(options.VideoEncoderOptions, session);

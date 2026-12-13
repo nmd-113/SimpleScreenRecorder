@@ -10,7 +10,7 @@ namespace SimpleScreenRecorder
     {
         private static readonly int[] OutputHeights = { 0, 720, 1080, 1440, 2160 };
 
-        private bool UseFragmentedMp4 => comboBoxFileFormat.SelectedIndex == 1;
+        private RecordingFormat SelectedFormat => comboBoxFileFormat.SelectedItem as RecordingFormat ?? RecordingFormat.Mp4;
 
         private int SelectedOutputHeight => comboBoxResolution.SelectedIndex >= 0
             ? OutputHeights[comboBoxResolution.SelectedIndex] : 0;
@@ -20,9 +20,9 @@ namespace SimpleScreenRecorder
         private bool IsHevcSelected => string.Equals(comboBoxCodec.SelectedItem as string,
             "H.265 (HEVC)", StringComparison.Ordinal);
 
-        private void InitializeRecordingOutput(bool fragmented = false, int outputHeight = 0, string encoderId = null)
+        private void InitializeRecordingOutput(bool fragmented = false, int outputHeight = 0, string encoderId = null, string formatId = null)
         {
-            UpdateFileFormatChoices(fragmented);
+            UpdateFileFormatChoices(string.IsNullOrEmpty(formatId) && fragmented ? "FragmentedMp4" : formatId);
 
             comboBoxResolution.Items.Clear();
             comboBoxResolution.Items.AddRange(OutputHeights.Select(height =>
@@ -33,22 +33,29 @@ namespace SimpleScreenRecorder
             comboBoxEncoder.DropDown += (sender, args) => RefreshEncoderChoices(SelectedEncoder?.Id);
             comboBoxCodec.SelectedIndexChanged += (sender, args) =>
             {
-                UpdateFileFormatChoices(UseFragmentedMp4);
+                UpdateFileFormatChoices(SelectedFormat.Id);
                 RefreshEncoderChoices(null);
             };
             comboBoxResolution.SelectedIndexChanged += (sender, args) => UpdateOutputResolution();
             comboBoxMonitor.SelectedIndexChanged += (sender, args) => UpdateOutputResolution();
+            comboBoxFileFormat.SelectedIndexChanged += (sender, args) =>
+            {
+                if (comboBoxFileFormat.SelectedItem != null)
+                {
+                    SetControlsEnabled(_captureState == CaptureState.Idle);
+                    UpdateAreaSelectionUi();
+                }
+            };
+            SetControlsEnabled(true);
             UpdateOutputResolution();
         }
 
-        private void UpdateFileFormatChoices(bool fragmented)
+        private void UpdateFileFormatChoices(string formatId)
         {
             comboBoxFileFormat.Items.Clear();
-            comboBoxFileFormat.Items.Add("MP4");
-            // The Windows fragmented MP4 sink used by this recorder rejects HEVC.
-            if (!IsHevcSelected)
-                comboBoxFileFormat.Items.Add("Fragmented MP4");
-            comboBoxFileFormat.SelectedIndex = fragmented && comboBoxFileFormat.Items.Count > 1 ? 1 : 0;
+            var choices = RecordingFormat.All.Where(format => !IsHevcSelected || format.SupportsHevc).ToArray();
+            comboBoxFileFormat.Items.AddRange(choices);
+            comboBoxFileFormat.SelectedItem = choices.FirstOrDefault(format => format.Id == formatId) ?? RecordingFormat.Mp4;
         }
 
         private void RefreshEncoderChoices(string selectedId)
@@ -77,6 +84,12 @@ namespace SimpleScreenRecorder
 
         private void UpdateOutputResolution()
         {
+            if (SelectedFormat.AudioOnly)
+            {
+                outputResolutionLabel.Text = string.Empty;
+                return;
+            }
+
             Rectangle captureBounds;
             if (_selectedRecordingRegion.HasValue)
             {

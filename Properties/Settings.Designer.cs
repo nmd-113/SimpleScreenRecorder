@@ -133,6 +133,18 @@ namespace SimpleScreenRecorder.Properties {
 
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("")]
+        public string RecordingFormat {
+            get {
+                return ((string)(this["RecordingFormat"]));
+            }
+            set {
+                this["RecordingFormat"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("0")]
         public int OutputResolution {
             get {

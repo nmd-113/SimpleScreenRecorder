@@ -52,6 +52,15 @@ namespace SimpleScreenRecorder
             Invalidate();
         }
 
+        protected override void OnDpiChanged(DpiChangedEventArgs e)
+        {
+            // Keep the overlay in virtual-desktop pixel coordinates.
+            e.Cancel = true;
+            base.OnDpiChanged(e);
+            Bounds = SystemInformation.VirtualScreen;
+            Invalidate();
+        }
+
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == WmNcHitTest)

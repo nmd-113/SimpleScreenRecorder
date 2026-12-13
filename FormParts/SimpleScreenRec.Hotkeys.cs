@@ -52,13 +52,6 @@ namespace SimpleScreenRecorder
 
         private void InitializeRuntimeHandle()
         {
-            try
-            {
-                int value = 2;
-                DwmSetWindowAttribute(Handle, 33, ref value, 4);
-            }
-            catch { }
-
             RegisterHotkeys();
             UpdateSelectedAreaOverlay();
         }
@@ -137,7 +130,7 @@ namespace SimpleScreenRecorder
 
         #region Cleanup
 
-        private void CleanupRecordingForm()
+        protected override void OnHandleDestroyed(EventArgs e)
         {
             if (IsHandleCreated)
             {
@@ -149,7 +142,8 @@ namespace SimpleScreenRecorder
 
             _startHotkeyRegistered = false;
             _stopHotkeyRegistered = false;
-            CleanupTrayRecordingIndicator();
+            _windowFitPending = false;
+            base.OnHandleDestroyed(e);
         }
 
         #endregion

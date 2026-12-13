@@ -38,6 +38,7 @@ namespace SimpleScreenRecorder
             bool fragmentedMp4 = false;
             int outputResolution = 0;
             string encoderId = null;
+            string formatId = null;
             try
             {
                 InitializeTrayRecordingIndicator();
@@ -49,6 +50,7 @@ namespace SimpleScreenRecorder
                 fragmentedMp4 = settings.FragmentedMp4;
                 outputResolution = settings.OutputResolution;
                 encoderId = settings.EncoderSelection;
+                formatId = settings.RecordingFormat;
             }
             catch (Exception ex)
             {
@@ -57,7 +59,7 @@ namespace SimpleScreenRecorder
             }
 
             ApplyTheme(useLightTheme);
-            InitializeRecordingOutput(fragmentedMp4, outputResolution, encoderId);
+            InitializeRecordingOutput(fragmentedMp4, outputResolution, encoderId, formatId);
 
             if (string.IsNullOrWhiteSpace(txtPath.Text))
                 txtPath.Text = _videosFolder;
@@ -76,6 +78,7 @@ namespace SimpleScreenRecorder
             }
 
             _runtimeInitialized = true;
+            new WindowCorners(this);
             if (IsHandleCreated)
                 InitializeRuntimeHandle();
         }
@@ -125,9 +128,9 @@ namespace SimpleScreenRecorder
                 if (_systemShutdownRequested)
                     return;
 
-                // This notification only queries whether Windows can end the
-                // session. Finish the MP4 without committing the app to exit.
+                // Save the capture, but skip or cancel conversion during a shutdown query.
                 _systemShutdownRequested = true;
+                session.ConversionCancellation.Cancel();
                 RequestRecordingStop(session);
                 await session.Finished.Task;
                 _systemShutdownRequested = false;

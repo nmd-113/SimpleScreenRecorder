@@ -11,10 +11,20 @@ index 8db9e99..602769b 100644
  			Status = status;
  		}
 diff --git a/ScreenRecorderLib/Options.h b/ScreenRecorderLib/Options.h
-index 52e77a2..d5b37b6 100644
+index 52e77a2..263d5ee 100644
 --- a/ScreenRecorderLib/Options.h
 +++ b/ScreenRecorderLib/Options.h
-@@ -209,6 +209,13 @@ namespace ScreenRecorderLib {
+@@ -53,7 +53,8 @@ namespace ScreenRecorderLib {
+ 		///<summary>Record a slideshow of pictures. </summary>
+ 		Slideshow = (int)RecorderModeInternal::Slideshow,
+ 		///<summary>Create a single screenshot.</summary>
+-		Screenshot = (int)RecorderModeInternal::Screenshot
++		Screenshot = (int)RecorderModeInternal::Screenshot,
++		Audio = (int)RecorderModeInternal::Audio
+ 	};
+ 
+ 	public ref class SourceOptions : public INotifyPropertyChanged {
+@@ -209,6 +210,13 @@ namespace ScreenRecorderLib {
  		}
  	};
  
@@ -28,7 +38,7 @@ index 52e77a2..d5b37b6 100644
  	public ref class VideoEncoderOptions : public INotifyPropertyChanged {
  	private:
  		int _framerate;
-@@ -222,6 +229,13 @@ namespace ScreenRecorderLib {
+@@ -222,6 +230,13 @@ namespace ScreenRecorderLib {
  		bool _isFragmentedMp4Enabled;
  		IVideoEncoder^ _encoder = gcnew H264VideoEncoder();
  	public:
@@ -127,6 +137,154 @@ index d637fc4..31273ec 100644
  		void EventSnapshotCreated(std::wstring str);
  		void FrameNumberChanged(int newFrameNumber, INT64 timestamp, FRAME_BITMAP_DATA* data);
  		void SetupCallbacks();
+diff --git a/ScreenRecorderLibNative/AudioManager.cpp b/ScreenRecorderLibNative/AudioManager.cpp
+index c5e49d4..5ca382e 100644
+--- a/ScreenRecorderLibNative/AudioManager.cpp
++++ b/ScreenRecorderLibNative/AudioManager.cpp
+@@ -20,6 +20,9 @@ AudioManager::~AudioManager()
+ }
+ 
+ void AudioManager::OnOptionsChanged() {
++	if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
++		return;
++	CoUninitializeOnExit comCleanup;
+ 	bool exit = false;
+ 	const HANDLE events[] = {
+ 	m_OptionsListenerStopEvent,
+@@ -55,8 +58,8 @@ void AudioManager::OnOptionsChanged() {
+ HRESULT AudioManager::Initialize(_In_ std::shared_ptr<AUDIO_OPTIONS> &audioOptions)
+ {
+ 	HRESULT hr = S_OK;
+-	m_AudioOptions = audioOptions;
+ 	StopOptionsChangeListenerThread();
++	m_AudioOptions = audioOptions;
+ 	ResetEvent(m_OptionsListenerStopEvent);
+ 	m_OptionsListenerThread = std::thread([this] {OnOptionsChanged(); });
+ 	return hr;
+@@ -64,6 +67,8 @@ HRESULT AudioManager::Initialize(_In_ std::shared_ptr<AUDIO_OPTIONS> &audioOptio
+ 
+ void AudioManager::ClearRecordedBytes()
+ {
++	EnterCriticalSection(&m_CriticalSection);
++	LeaveCriticalSectionOnExit leaveOnExit(&m_CriticalSection);
+ 	if (m_AudioOutputCapture)
+ 		m_AudioOutputCapture->ClearRecordedBytes();
+ 	if (m_AudioInputCapture)
+@@ -77,6 +82,18 @@ HRESULT AudioManager::StartCapture() {
+ 	return ConfigureAudioCapture();
+ }
+ 
++bool AudioManager::AreRequestedDevicesCapturing()
++{
++	EnterCriticalSection(&m_CriticalSection);
++	LeaveCriticalSectionOnExit leaveOnExit(&m_CriticalSection);
++	auto isCapturing = [](const std::unique_ptr<WASAPICapture>& capture, const std::wstring& requested) {
++		return capture && capture->IsCapturing() && (requested.empty()
++			|| CompareStringOrdinal(capture->GetDeviceId().c_str(), -1, requested.c_str(), -1, TRUE) == CSTR_EQUAL);
++	};
++	return (!GetAudioOptions()->IsOutputDeviceEnabled() || isCapturing(m_AudioOutputCapture, GetAudioOptions()->GetAudioOutputDevice()))
++		&& (!GetAudioOptions()->IsInputDeviceEnabled() || isCapturing(m_AudioInputCapture, GetAudioOptions()->GetAudioInputDevice()));
++}
++
+ HRESULT AudioManager::StopCapture()
+ {
+ 	EnterCriticalSection(&m_CriticalSection);
+@@ -104,7 +121,7 @@ HRESULT AudioManager::StopOptionsChangeListenerThread()
+ 	return S_OK;
+ }
+ 
+-HRESULT AudioManager::StartDeviceCapture(WASAPICapture *pCapture, std::wstring deviceId, EDataFlow flow) {
++HRESULT AudioManager::StartDeviceCapture(WASAPICapture *pCapture) {
+ 	HRESULT hr = pCapture->StartCapture();
+ 	if (hr == S_OK) {
+ 		LOG_INFO(L"Started audio capture on %s: %s", pCapture->GetTag().c_str(), pCapture->GetDeviceName().c_str());
+@@ -116,7 +133,7 @@ HRESULT AudioManager::StartDeviceCapture(WASAPICapture *pCapture, std::wstring d
+ }
+ 
+ HRESULT AudioManager::StopDeviceCapture(WASAPICapture *pCapture) {
+-	if (pCapture && pCapture->IsCapturing()) {
++	if (pCapture) {
+ 		RETURN_ON_BAD_HR(pCapture->StopCapture());
+ 		LOG_DEBUG(L"Stopped audio capture on %s: %s", pCapture->GetTag().c_str(), pCapture->GetDeviceName().c_str());
+ 	}
+@@ -124,37 +141,27 @@ HRESULT AudioManager::StopDeviceCapture(WASAPICapture *pCapture) {
+ }
+ 
+ HRESULT AudioManager::ConfigureAudioCapture() {
+-	HRESULT hr = S_FALSE;
+-	if (GetAudioOptions()->IsAudioEnabled() && GetAudioOptions()->IsOutputDeviceEnabled() && m_IsCaptureEnabled)
+-	{
+-		if (!m_AudioOutputCapture) {
+-			m_AudioOutputCapture = make_unique<WASAPICapture>(m_AudioOptions, L"AudioOutputDevice");
+-			hr = m_AudioOutputCapture->Initialize(GetAudioOptions()->GetAudioOutputDevice(), eRender);
+-			LOG_DEBUG("Created WASAPI capture on %s", m_AudioOutputCapture->GetTag().c_str());
++	auto options = GetAudioOptions();
++	const bool enabled = options->IsAudioEnabled() && m_IsCaptureEnabled;
++	auto configure = [&](std::unique_ptr<WASAPICapture>& capture, bool active, const std::wstring& deviceId,
++		EDataFlow flow, const wchar_t* tag) -> HRESULT {
++		if (!active)
++			return StopDeviceCapture(capture.get());
++		if (!capture) {
++			auto candidate = make_unique<WASAPICapture>(m_AudioOptions, tag);
++			// A failed lookup must not reach StartCapture with an empty ID,
++			// which would silently open the default endpoint.
++			RETURN_ON_BAD_HR(candidate->Initialize(deviceId, flow));
++			capture = std::move(candidate);
+ 		}
+-		if (!m_AudioOutputCapture->IsCapturing()) {
+-			hr = StartDeviceCapture(m_AudioOutputCapture.get(), GetAudioOptions()->GetAudioOutputDevice(), eRender);
+-		}
+-	}
+-	else {
+-		hr = StopDeviceCapture(m_AudioOutputCapture.get());
+-	}
++		return capture->IsCapturing() ? S_FALSE : StartDeviceCapture(capture.get());
++	};
+ 
+-	if (GetAudioOptions()->IsAudioEnabled() && GetAudioOptions()->IsInputDeviceEnabled() && m_IsCaptureEnabled)
+-	{
+-		if (!m_AudioInputCapture) {
+-			m_AudioInputCapture = make_unique<WASAPICapture>(m_AudioOptions, L"AudioInputDevice");
+-			m_AudioInputCapture->Initialize(GetAudioOptions()->GetAudioInputDevice(), eCapture);
+-			LOG_DEBUG("Created WASAPI capture on %s", m_AudioInputCapture->GetTag().c_str());
+-		}
+-		if (!m_AudioInputCapture->IsCapturing()) {
+-			hr = StartDeviceCapture(m_AudioInputCapture.get(), GetAudioOptions()->GetAudioInputDevice(), eCapture);
+-		}
+-	}
+-	else {
+-		hr = StopDeviceCapture(m_AudioInputCapture.get());
+-	}
+-	return hr;
++	const HRESULT output = configure(m_AudioOutputCapture, enabled && options->IsOutputDeviceEnabled(),
++		options->GetAudioOutputDevice(), eRender, L"AudioOutputDevice");
++	const HRESULT input = configure(m_AudioInputCapture, enabled && options->IsInputDeviceEnabled(),
++		options->GetAudioInputDevice(), eCapture, L"AudioInputDevice");
++	return FAILED(output) ? output : input;
+ }
+ 
+ std::vector<BYTE> AudioManager::GrabAudioFrame(_In_ UINT64 durationHundredNanos)
+diff --git a/ScreenRecorderLibNative/AudioManager.h b/ScreenRecorderLibNative/AudioManager.h
+index 14a1038..2875a51 100644
+--- a/ScreenRecorderLibNative/AudioManager.h
++++ b/ScreenRecorderLibNative/AudioManager.h
+@@ -11,6 +11,7 @@ public:
+ 	void ClearRecordedBytes();
+ 	HRESULT StartCapture();
+ 	HRESULT StopCapture();
++	bool AreRequestedDevicesCapturing();
+ 	std::vector<BYTE> GrabAudioFrame(_In_ UINT64 durationHundredNanos);
+ private:
+ 	CRITICAL_SECTION m_CriticalSection;
+@@ -24,7 +25,7 @@ private:
+ 
+ 	AUDIO_OPTIONS *GetAudioOptions() { return m_AudioOptions.get(); }
+ 
+-	HRESULT StartDeviceCapture(WASAPICapture *pCapture, std::wstring deviceId, EDataFlow flow);
++	HRESULT StartDeviceCapture(WASAPICapture *pCapture);
+ 	HRESULT StopDeviceCapture(WASAPICapture *pCapture);
+ 	HRESULT ConfigureAudioCapture();
+ 
 diff --git a/ScreenRecorderLibNative/CMFSinkWriterCallback.h b/ScreenRecorderLibNative/CMFSinkWriterCallback.h
 index 165d9fd..9e9407d 100644
 --- a/ScreenRecorderLibNative/CMFSinkWriterCallback.h
@@ -153,10 +311,20 @@ index 165d9fd..9e9407d 100644
  };
 \ No newline at end of file
 diff --git a/ScreenRecorderLibNative/CommonTypes.h b/ScreenRecorderLibNative/CommonTypes.h
-index 54081ac..8671c41 100644
+index 54081ac..54480a3 100644
 --- a/ScreenRecorderLibNative/CommonTypes.h
 +++ b/ScreenRecorderLibNative/CommonTypes.h
-@@ -534,6 +534,12 @@ public:
+@@ -173,7 +173,8 @@ enum class RecorderModeInternal {
+ 	///<summary>Record a slideshow of pictures. </summary>
+ 	Slideshow = 1,
+ 	///<summary>Create a single screenshot.</summary>
+-	Screenshot = 2
++	Screenshot = 2,
++	Audio = 3
+ };
+ 
+ enum class TextureStretchMode {
+@@ -534,6 +535,12 @@ public:
  	std::optional<SIZE> GetVideoFramePreviewSize() { return m_VideoFramePreviewSize; }
  };
  
@@ -169,7 +337,7 @@ index 54081ac..8671c41 100644
  struct ENCODER_OPTIONS abstract {
  protected:
  #pragma region Format constants
-@@ -550,6 +556,8 @@ protected:
+@@ -550,6 +557,8 @@ protected:
  	UINT32 m_VideoBitrateControlMode = eAVEncCommonRateControlMode_Quality;
  	UINT32 m_EncoderProfile = eAVEncH264VProfile_High;
  public:
@@ -530,10 +698,43 @@ index 854f771..eed59b5 100644
  	std::shared_ptr<AUDIO_OPTIONS> GetAudioOptions() { return m_AudioOptions; }
  	std::shared_ptr<ENCODER_OPTIONS> GetEncoderOptions() { return m_EncoderOptions; }
 diff --git a/ScreenRecorderLibNative/RecordingManager.cpp b/ScreenRecorderLibNative/RecordingManager.cpp
-index 104dedd..60bec75 100644
+index 104dedd..7544c64 100644
 --- a/ScreenRecorderLibNative/RecordingManager.cpp
 +++ b/ScreenRecorderLibNative/RecordingManager.cpp
-@@ -310,7 +310,7 @@ HRESULT RecordingManager::BeginRecording(_In_opt_ std::wstring path, _In_opt_ IS
+@@ -283,20 +283,30 @@ HRESULT RecordingManager::BeginRecording(_In_opt_ std::wstring path, _In_opt_ IS
+ 	m_EncoderResult = S_FALSE;
+ 	RETURN_ON_BAD_HR(ConfigureOutputDir(path));
+ 
+-	if (m_RecordingSources.size() == 0) {
++	bool audioOnly = GetOutputOptions()->GetRecorderMode() == RecorderModeInternal::Audio;
++	if (audioOnly && (path.empty() || stream != nullptr)) {
++		if (RecordingFailedCallback)
++			RecordingFailedCallback(L"Audio recording requires a WAV output path.", L"");
++		return E_INVALIDARG;
++	}
++	if (!audioOnly && m_RecordingSources.empty()) {
+ 		std::wstring error = L"No valid recording sources found in recorder parameters.";
+ 		LOG_ERROR("%ls", error.c_str());
+ 		if (RecordingFailedCallback != nullptr)
+ 			RecordingFailedCallback(error, L"");
+ 		return S_FALSE;
+ 	}
++	m_ResumePending = false;
+ 	m_IsRecording = true;
+ 	m_TaskWrapperImpl->m_RecordTaskCts = cancellation_token_source();
+-	m_TaskWrapperImpl->m_RecordTask = concurrency::create_task([this, stream]() {
++	m_TaskWrapperImpl->m_RecordTask = concurrency::create_task([this, stream, audioOnly]() {
+ 		LOG_INFO(L"Starting recording task");
+ 		REC_RESULT result{};
+ 		HRESULT hr = CoInitializeEx(nullptr, COINITBASE_MULTITHREADED | COINIT_DISABLE_OLE1DDE);
+ 		RETURN_RESULT_ON_BAD_HR(hr, L"CoInitializeEx failed");
++		CoUninitializeOnExit comCleanup;
++		if (audioOnly)
++			return RecordAudio();
+ 		RETURN_RESULT_ON_BAD_HR(hr = InitializeDx(nullptr, &m_DxResources), L"Failed to initialize DirectX");
+ 
+ 		m_TextureManager = make_unique<TextureManager>();
+@@ -310,10 +320,9 @@ HRESULT RecordingManager::BeginRecording(_In_opt_ std::wstring path, _In_opt_ IS
  
  		result = StartRecorderLoop(m_RecordingSources, m_Overlays, stream);
  		if (RecordingStatusChangedCallback != nullptr && !m_IsDestructing) {
@@ -541,18 +742,171 @@ index 104dedd..60bec75 100644
 +			RecordingStatusChangedCallback(STATUS_FINALIZING, nullptr);
  		}
  		result.FinalizeResult = m_OutputManager->FinalizeRecording();
- 		CoUninitialize();
-@@ -356,7 +356,7 @@ void RecordingManager::PauseRecording() {
- 			m_OutputManager->PauseMediaClock();
- 		}
+-		CoUninitialize();
+ 
+ 		LOG_INFO("Exiting recording task");
+ 		return result;
+@@ -343,6 +352,137 @@ HRESULT RecordingManager::BeginRecording(_In_opt_ std::wstring path, _In_opt_ IS
+ 		return S_OK;
+ }
+ 
++// The audio path runs on the same recorder task but never initializes DirectX.
++REC_RESULT RecordingManager::RecordAudio() {
++	REC_RESULT result{};
++	result.FinalizeResult = S_OK;
++	result.RecordingResult = E_FAIL;
++	result.Error = L"No audio samples were recorded.";
++	auto options = GetAudioOptions();
++	if (!options->IsAudioEnabled() || (!options->IsInputDeviceEnabled() && !options->IsOutputDeviceEnabled()))
++		return result;
++
++	AudioManager audio;
++	audio.Initialize(options);
++	if (FAILED(audio.StartCapture()) || !audio.AreRequestedDevicesCapturing()) {
++		result.Error = L"Could not start all selected audio sources.";
++		return result;
++	}
++
++	HANDLE handle = CreateFileW(m_OutputFullPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ,
++		nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
++	if (handle == INVALID_HANDLE_VALUE) {
++		result.RecordingResult = HRESULT_FROM_WIN32(GetLastError());
++		result.Error = L"Could not create the audio file.";
++		return result;
++	}
++	std::unique_ptr<void, decltype(&CloseHandle)> file(handle, CloseHandle);
++	auto write = [handle](const void* data, DWORD size) {
++		DWORD written = 0;
++		return WriteFile(handle, data, size, &written, nullptr) && written == size;
++	};
++	const UINT16 channels = static_cast<UINT16>(options->GetAudioChannels());
++	const UINT16 bits = static_cast<UINT16>(options->GetAudioBitsPerSample());
++	const UINT16 align = channels * (bits / 8);
++	const UINT32 rate = options->GetAudioSamplesPerSecond();
++	const UINT32 bytesPerSecond = rate * align;
++	const UINT16 pcm = 1;
++	auto writeHeader = [&](UINT64 dataSize) {
++		// Reserve a ds64 slot so long recordings can be finalized as RF64.
++		bool large = dataSize > UINT32_MAX - 72;
++		UINT32 riffSize = large ? UINT32_MAX : static_cast<UINT32>(dataSize + 72);
++		UINT32 dataLength = large ? UINT32_MAX : static_cast<UINT32>(dataSize);
++		UINT32 reserve = 28, formatSize = 16, zero = 0;
++		UINT64 riff64 = large ? dataSize + 72 : 0;
++		UINT64 data64 = large ? dataSize : 0;
++		UINT64 frames64 = large ? dataSize / align : 0;
++		return write(large ? "RF64" : "RIFF", 4) && write(&riffSize, 4)
++			&& write(large ? "WAVEds64" : "WAVEJUNK", 8) && write(&reserve, 4)
++			&& write(&riff64, 8) && write(&data64, 8) && write(&frames64, 8) && write(&zero, 4)
++			&& write("fmt ", 4) && write(&formatSize, 4) && write(&pcm, 2) && write(&channels, 2)
++			&& write(&rate, 4) && write(&bytesPerSecond, 4) && write(&align, 2) && write(&bits, 2)
++			&& write("data", 4) && write(&dataLength, 4);
++	};
++	if (!writeHeader(0)) {
++		result.Error = L"Could not write the WAV header.";
++		return result;
++	}
++
++	auto token = m_TaskWrapperImpl->m_RecordTaskCts.get_token();
++	audio.ClearRecordedBytes();
++	const auto interval = milliseconds(100);
++	auto next = steady_clock::now() + interval;
++	UINT64 written = 0;
++	auto writeAudio = [&](steady_clock::duration elapsed) {
++		const auto ticks = duration_cast<nanoseconds>(elapsed).count() / 100;
++		const auto frames = ticks * rate / 10000000;
++		if (frames <= 0)
++			return true;
++		auto bytes = audio.GrabAudioFrame(ticks);
++		DWORD size = static_cast<DWORD>(frames * align);
++		bytes.resize(size, 0);
++		if (!write(bytes.data(), size)) {
++			result.RecordingResult = E_FAIL;
++			result.Error = L"Could not write the captured audio.";
++			return false;
++		}
++		written += size;
++		result.RecordingResult = S_OK;
++		result.Error.clear();
++		return true;
++	};
++	auto writeRemainder = [&] {
++		const auto elapsed = steady_clock::now() - (next - interval);
++		return writeAudio(min(elapsed, duration_cast<steady_clock::duration>(interval)));
++	};
++	bool announced = false;
++	bool paused = false;
++	while (!token.is_canceled()) {
++		if (!audio.AreRequestedDevicesCapturing()) {
++			result.RecordingResult = E_FAIL;
++			result.Error = L"A selected audio source stopped capturing.";
++			break;
++		}
++		if (m_IsPaused) {
++			if (!paused && !writeRemainder())
++				break;
++			paused = true;
++			audio.ClearRecordedBytes();
++		}
++		else if (paused) {
++			paused = false;
++			audio.ClearRecordedBytes();
++			next = steady_clock::now() + interval;
++		}
++		else if (steady_clock::now() >= next) {
++			if (!writeAudio(interval))
++				break;
++			next += interval;
++			if (!announced && RecordingStatusChangedCallback && !m_IsDestructing) {
++				announced = true;
++				RecordingStatusChangedCallback(STATUS_RECORDING, nullptr);
++			}
++			continue;
++		}
++		Sleep(15);
++	}
++	if (token.is_canceled() && SUCCEEDED(result.RecordingResult) && !paused && !m_IsPaused)
++		writeRemainder();
++	if (RecordingStatusChangedCallback && !m_IsDestructing)
++		RecordingStatusChangedCallback(STATUS_FINALIZING, nullptr);
++
++	// Drop any partial write and commit the exact data length.
++	LARGE_INTEGER end{}, beginning{};
++	end.QuadPart = 80 + written;
++	if (!SetFilePointerEx(handle, end, nullptr, FILE_BEGIN) || !SetEndOfFile(handle)
++		|| !SetFilePointerEx(handle, beginning, nullptr, FILE_BEGIN) || !writeHeader(written)
++		|| !FlushFileBuffers(handle)) {
++		result.FinalizeResult = E_FAIL;
++		result.Error = L"Could not finalize the WAV file.";
++	}
++	return result;
++}
++
+ void RecordingManager::EndRecording() {
+ 	if (m_IsRecording) {
+ 		m_TaskWrapperImpl->m_RecordTaskCts.cancel();
+@@ -352,26 +492,18 @@ void RecordingManager::EndRecording() {
+ void RecordingManager::PauseRecording() {
+ 	if (m_IsRecording && !m_IsPaused) {
+ 		m_IsPaused = true;
+-		if (m_OutputManager) {
+-			m_OutputManager->PauseMediaClock();
+-		}
  		if (RecordingStatusChangedCallback != nullptr) {
 -			RecordingStatusChangedCallback(STATUS_PAUSED);
 +			RecordingStatusChangedCallback(STATUS_PAUSED, nullptr);
  			LOG_DEBUG("Changed Recording Status to Paused");
  		}
  	}
-@@ -371,7 +371,7 @@ void RecordingManager::ResumeRecording() {
- 		}
+ }
+ void RecordingManager::ResumeRecording() {
+ 	if (m_IsRecording && m_IsPaused) {
+-		if (m_OutputManager) {
+-			m_OutputManager->ResumeMediaClock();
+-		}
+-		if (m_CaptureManager) {
+-			m_CaptureManager->InvalidateCaptureSources();
+-		}
++		m_ResumePending = true;
  		m_IsPaused = false;
  		if (RecordingStatusChangedCallback != nullptr) {
 -			RecordingStatusChangedCallback(STATUS_RECORDING);
@@ -560,7 +914,7 @@ index 104dedd..60bec75 100644
  			LOG_DEBUG("Changed Recording Status to Recording");
  		}
  	}
-@@ -417,7 +417,7 @@ void RecordingManager::SetRecordingCompleteStatus(_In_ REC_RESULT result, nlohma
+@@ -417,7 +549,7 @@ void RecordingManager::SetRecordingCompleteStatus(_In_ REC_RESULT result, nlohma
  	}
  
  	if (RecordingStatusChangedCallback) {
@@ -569,7 +923,7 @@ index 104dedd..60bec75 100644
  		LOG_DEBUG("Changed Recording Status to Idle");
  	}
  	if (isSuccess) {
-@@ -490,11 +490,14 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+@@ -490,11 +622,14 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
  		}
  	}
  	if (pStream) {
@@ -586,7 +940,7 @@ index 104dedd..60bec75 100644
  	pAudioManager->ClearRecordedBytes();
  
  	std::chrono::steady_clock::time_point previousSnapshotTaken = (std::chrono::steady_clock::time_point::min)();
-@@ -542,6 +545,7 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+@@ -542,6 +677,7 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
  	auto PrepareAndRenderFrame([&](CComPtr<ID3D11Texture2D> pTextureToRender, INT64 duration100Nanos)->HRESULT {
  		CComPtr<ID3D11Texture2D> processedTexture;
  		HRESULT renderHr = ProcessTexture(pTextureToRender, &processedTexture, pPtrInfo);
@@ -594,7 +948,49 @@ index 104dedd..60bec75 100644
  		if (renderHr == S_OK) {
  			pTextureToRender.Release();
  			pTextureToRender.Attach(processedTexture);
-@@ -733,13 +737,12 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+@@ -581,6 +717,10 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 	});
+ 
+ 	auto RestartCapture([&](CAPTURE_RESULT result) {
++		// The selected encoder cannot rebind to a different D3D device mid-file.
++		if (result.IsDeviceError && m_OutputManager->GetActiveVideoEncoderName())
++			return DXGI_ERROR_DEVICE_REMOVED;
++
+ 		//Stop existing capture
+ 		hr = m_CaptureManager->StopCapture();
+ 
+@@ -592,8 +732,8 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 		if (SUCCEEDED(hr) && result.IsDeviceError) {
+ 			CleanDx(&m_DxResources);
+ 			hr = InitializeDx(nullptr, &m_DxResources);
+-			SetViewPort(m_DxResources.Context, static_cast<float>(videoOutputFrameSize.cx), static_cast<float>(videoOutputFrameSize.cy));
+ 			if (SUCCEEDED(hr)) {
++				SetViewPort(m_DxResources.Context, static_cast<float>(videoOutputFrameSize.cx), static_cast<float>(videoOutputFrameSize.cy));
+ 				hr = m_MouseManager->Initialize(m_DxResources.Context, m_DxResources.Device, GetMouseOptions());
+ 			}
+ 			if (SUCCEEDED(hr)) {
+@@ -684,6 +824,8 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 				}
+ 			}
+ 			if (FAILED(hr)) {
++				if (hr == DXGI_ERROR_DEVICE_REMOVED && m_OutputManager->GetActiveVideoEncoderName())
++					return REC_RESULT(hr, L"The recording graphics device was lost. Start a new recording after the device recovers.");
+ 				SetEvent(ErrorEvent);
+ 				continue;
+ 			}
+@@ -702,6 +844,11 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
+ 				continue;
+ 			}
+ 		}
++		else if (m_ResumePending.exchange(false)) {
++			if (m_OutputManager->isMediaClockPaused())
++				m_OutputManager->ResumeMediaClock();
++			m_CaptureManager->InvalidateCaptureSources();
++		}
+ 		CAPTURED_FRAME capturedFrame{};
+ 		// Get new frame
+ 		hr = m_CaptureManager->AcquireNextFrame(GetTimeUntilNextFrameMillis(), m_MaxFrameLengthMillis, &capturedFrame);
+@@ -733,13 +880,12 @@ REC_RESULT RecordingManager::StartRecorderLoop(_In_ const std::vector<RECORDING_
  			hr = S_OK;
  			break;
  		}
@@ -614,7 +1010,7 @@ index 104dedd..60bec75 100644
  			break;
  		}
 diff --git a/ScreenRecorderLibNative/RecordingManager.h b/ScreenRecorderLibNative/RecordingManager.h
-index 2533904..a5b1eed 100644
+index 2533904..23ef657 100644
 --- a/ScreenRecorderLibNative/RecordingManager.h
 +++ b/ScreenRecorderLibNative/RecordingManager.h
 @@ -8,7 +8,7 @@
@@ -626,6 +1022,35 @@ index 2533904..a5b1eed 100644
  typedef void(__stdcall *CallbackErrorFunction)(std::wstring, std::wstring);
  typedef void(__stdcall *CallbackSnapshotFunction)(std::wstring);
  typedef void(__stdcall *CallbackFrameNumberChangedFunction)(int, INT64, _In_opt_ FRAME_BITMAP_DATA *data);
+@@ -124,7 +124,7 @@ public:
+ 	void SetOutputOptions(OUTPUT_OPTIONS *options) { m_OutputOptions.reset(options); }
+ 	std::shared_ptr<OUTPUT_OPTIONS> GetOutputOptions() { return m_OutputOptions; }
+ private:
+-	bool m_IsDestructing;
++	std::atomic_bool m_IsDestructing;
+ 	UINT m_TimerResolution;
+ 	struct TaskWrapper;
+ 	std::unique_ptr<TaskWrapper> m_TaskWrapperImpl;
+@@ -145,8 +145,9 @@ private:
+ 
+ 	std::vector<RECORDING_SOURCE *> m_RecordingSources;
+ 	std::vector<RECORDING_OVERLAY *> m_Overlays;
+-	bool m_IsPaused = false;
+-	bool m_IsRecording = false;
++	std::atomic_bool m_IsPaused{ false };
++	std::atomic_bool m_IsRecording{ false };
++	std::atomic_bool m_ResumePending{ false };
+ 
+ 	std::shared_ptr<ENCODER_OPTIONS> m_EncoderOptions;
+ 	std::shared_ptr<AUDIO_OPTIONS> m_AudioOptions;
+@@ -159,6 +160,7 @@ private:
+ 
+ 	bool CheckDependencies(_Out_ std::wstring *error);
+ 	HRESULT ConfigureOutputDir(_In_ std::wstring path);
++	REC_RESULT RecordAudio();
+ 	REC_RESULT StartRecorderLoop(_In_ const std::vector<RECORDING_SOURCE *> &sources, _In_ const std::vector<RECORDING_OVERLAY *> &overlays, _In_opt_ IStream *pStream);
+ 
+ 	HRESULT SendNewFrameCallback(_In_ const int frameNumber, _In_ ID3D11Texture2D *pTexture);
 diff --git a/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj b/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj
 index 20efae3..13a07f8 100644
 --- a/ScreenRecorderLibNative/ScreenRecorderLibNative.vcxproj
@@ -1118,3 +1543,625 @@ index 0000000..59b6407
 +    HRESULT PumpEvents(IMFSinkWriter* writer, DWORD streamIndex, bool waitForInputOrDrain);
 +    HRESULT WriteSyncOutput(IMFSinkWriter* writer, DWORD streamIndex);
 +};
+diff --git a/ScreenRecorderLibNative/WASAPICapture.cpp b/ScreenRecorderLibNative/WASAPICapture.cpp
+index e6c0961..7cec7af 100644
+--- a/ScreenRecorderLibNative/WASAPICapture.cpp
++++ b/ScreenRecorderLibNative/WASAPICapture.cpp
+@@ -12,6 +12,8 @@ using namespace std;
+ 
+ struct WASAPICapture::TaskWrapper {
+ 	std::mutex m_Mutex;
++	std::mutex m_CaptureLifecycle;
++	bool m_CaptureRequested = false;
+ 	CComPtr<WASAPINotify> m_Notify;
+ 	std::thread m_CaptureThread;
+ 	std::thread m_ReconnectThread;
+@@ -61,10 +63,15 @@ WASAPICapture::~WASAPICapture()
+ }
+ 
+ HRESULT WASAPICapture::Initialize(_In_ std::wstring deviceId, _In_ EDataFlow flow) {
+-	m_Flow = flow;
++	bool useDefault;
++	{
++		std::lock_guard<std::mutex> lock(m_DeviceIdentityMutex);
++		m_Flow = flow;
++		m_IsDefaultDevice = deviceId.empty() || m_IsDefaultDevice;
++		useDefault = m_IsDefaultDevice;
++	}
+ 	CComPtr<IMMDevice> pDevice = nullptr;
+-	if (deviceId.empty() || m_IsDefaultDevice) {
+-		m_IsDefaultDevice = true;
++	if (useDefault) {
+ 		RETURN_ON_BAD_HR(GetDefaultAudioDevice(flow, &pDevice));
+ 	}
+ 	else {
+@@ -72,17 +79,19 @@ HRESULT WASAPICapture::Initialize(_In_ std::wstring deviceId, _In_ EDataFlow flo
+ 	}
+ 	HRESULT hr = E_FAIL;
+ 	if (pDevice) {
+-		LPWSTR deviceId;
+-		pDevice->GetId(&deviceId);
+-		m_DeviceId = std::wstring(deviceId);
+-		if (m_IsDefaultDevice) {
++		LPWSTR deviceId = nullptr;
++		RETURN_ON_BAD_HR(pDevice->GetId(&deviceId));
++		if (!deviceId)
++			return E_UNEXPECTED;
++		CoTaskMemFreeOnExit freeDeviceId(deviceId);
++		std::wstring name;
++		if (FAILED(GetAudioDeviceFriendlyName(deviceId, &name)))
++			name = L"Unknown Device";
++		std::lock_guard<std::mutex> lock(m_DeviceIdentityMutex);
++		m_DeviceId = deviceId;
++		m_DeviceName = std::move(name);
++		if (useDefault)
+ 			m_DefaultDeviceId = m_DeviceId;
+-		}
+-		hr = GetAudioDeviceFriendlyName(deviceId, &m_DeviceName);
+-		if (FAILED(hr)) {
+-			m_DeviceName = L"Unknown Device";
+-		}
+-		CoTaskMemFree(deviceId);
+ 	}
+ 	else {
+ 		LOG_ERROR("IMMDevice cannot be NULL");
+@@ -97,6 +106,8 @@ HRESULT WASAPICapture::Initialize(_In_ std::wstring deviceId, _In_ EDataFlow flo
+ 			m_Resampler.reset(pResampler);
+ 		}
+ 	}
++	if (FAILED(hr))
++		m_AudioClient.Release();
+ 	return hr;
+ }
+ 
+@@ -205,8 +216,9 @@ HRESULT WASAPICapture::InitializeResampler(
+ 		LOG_DEBUG("Resampler (sampleFormat): %i -> %i", inputFormat.sampleFormat, outputFormat.sampleFormat);
+ 		LOG_DEBUG("Resampler (sampleRate): %lu -> %lu", inputFormat.sampleRate, outputFormat.sampleRate);
+ 		LOG_DEBUG("Resampler (validBitsPerSample): %u -> %u", inputFormat.validBitsPerSample, outputFormat.validBitsPerSample);
+-		*ppResampler = new WWMFResampler();
+-		(*ppResampler)->Initialize(inputFormat, outputFormat, 60);
++		auto resampler = make_unique<WWMFResampler>();
++		RETURN_ON_BAD_HR(resampler->Initialize(inputFormat, outputFormat, 60));
++		*ppResampler = resampler.release();
+ 		return S_OK;
+ 	}
+ 	else
+@@ -276,13 +288,13 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 	WAVEFORMATEX *pwfx;
+ 	RETURN_ON_BAD_HR(hr = GetWaveFormat(pAudioClient, true, &pwfx));
+ 	CoTaskMemFreeOnExit freeMixFormat(pwfx);
+-	UINT32 nBlockAlign = pwfx->nChannels * pwfx->wBitsPerSample / 8;
++	const UINT32 nBlockAlign = pwfx->nBlockAlign;
+ 	UINT32 nFrames = 0;
+-
+-	int bufferFrameCount = int(ceil(pwfx->nSamplesPerSec * HundredNanosToSeconds(AUDIO_CLIENT_BUFFER_100_NS)));
+-	int bufferByteCount = bufferFrameCount * nBlockAlign;
+-	BYTE *bufferData = new BYTE[bufferByteCount]{ 0 };
+-	DeleteArrayOnExit deleteBufferData(bufferData);
++	UINT32 bufferFrameCount = 0;
++	RETURN_ON_BAD_HR(pAudioClient->GetBufferSize(&bufferFrameCount));
++	if (!bufferFrameCount || !nBlockAlign)
++		return E_UNEXPECTED;
++	std::vector<BYTE> bufferData(static_cast<size_t>(bufferFrameCount) * nBlockAlign);
+ 	{
+ 		// activate an IAudioCaptureClient
+ 		CComPtr<IAudioCaptureClient> pAudioCaptureClient = nullptr;
+@@ -337,14 +349,16 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 		}
+ 		AudioClientStopOnExit stopAudioClient(pAudioClient);
+ 
++		m_IsCapturing.store(true);
+ 		SetEvent(hStartedEvent);
+ 		// loopback capture loop
+ 		HANDLE waitArray[3] = { hStopEvent, hRestartEvent, hWakeUp };
+ 		DWORD dwWaitResult;
+ 
+ 		bool bDone = false;
+-		bool bFirstPacket = true;
+-		UINT64 nLastDevicePosition = 0;
++		bool hasPreviousPosition = false;
++		UINT64 lastPacketStart = 0;
++		UINT32 lastPacketFrames = 0;
+ 		for (UINT32 nPasses = 0; !bDone; nPasses++) {
+ 			// drain data while it is available
+ 			UINT32 nNextPacketSize;
+@@ -366,63 +380,54 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ 					&nDevicePosition,
+ 					NULL
+ 				);
++				if (hr == AUDCLNT_S_BUFFER_EMPTY)
++					break;
+ 				if (FAILED(hr)) {
+ 					LOG_ERROR(L"IAudioCaptureClient::GetBuffer failed on pass %u after %u frames on %ls: hr = 0x%08x", nPasses, nFrames, m_Tag.c_str(), hr);
+-					bDone = true;
+-					continue; // exits loop
+-				}
+-				bool isDiscontinuity = false;
+-				if ((dwFlags & (AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)) != 0) {
+-					if (bFirstPacket) {
+-						LOG_DEBUG(L"Probably spurious glitch reported on first packet on %ls", m_Tag.c_str());
+-					}
+-					else {
+-						LOG_DEBUG(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, m_Tag.c_str());
+-						isDiscontinuity = true;
+-					}
+-				}
+-				else if ((dwFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0) {
+-					//Captured data should be replaced with silence as according to https://docs.microsoft.com/en-us/windows/win32/coreaudio/capturing-a-stream
+-					LOG_DEBUG(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, m_Tag.c_str());
+-					memset(pData, 0, sizeof(pData));
+-				}
+-				else if (0 != dwFlags) {
+-					LOG_DEBUG(L"IAudioCaptureClient::GetBuffer set flags to 0x%08x on pass %u after %u frames on %ls", dwFlags, nPasses, nFrames, m_Tag.c_str());
++					break;
+ 				}
+ 
+-				if (0 == nNumFramesToRead) {
+-					LOG_ERROR(L"IAudioCaptureClient::GetBuffer said to read 0 frames on pass %u after %u frames on %ls", nPasses, nFrames, m_Tag.c_str());
+-					hr = E_UNEXPECTED;
+-					bDone = true;
+-					continue; // exits loop
++				// Silent packets do not require a valid source pointer. Always
++				// release an acquired packet, even when it cannot be copied.
++				const bool silent = (dwFlags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
++				const size_t size = static_cast<size_t>(nNumFramesToRead) * nBlockAlign;
++				const bool validPacket = nNumFramesToRead != 0 && nNumFramesToRead <= bufferFrameCount
++					&& (silent || pData != nullptr);
++				if (validPacket) {
++					if (silent)
++						memset(bufferData.data(), 0, size);
++					else
++						memcpy(bufferData.data(), pData, size);
+ 				}
+ 
+-				UINT32 size = nNumFramesToRead * nBlockAlign;
+-				memcpy_s(bufferData, bufferByteCount, pData, size);
+-
+ 				hr = pAudioCaptureClient->ReleaseBuffer(nNumFramesToRead);
+ 				if (FAILED(hr)) {
+ 					LOG_ERROR(L"IAudioCaptureClient::ReleaseBuffer failed on pass %u after %u frames on %ls: hr = 0x%08x", nPasses, nFrames, m_Tag.c_str(), hr);
+-					bDone = true;
+-					continue; // exits loop
++					break;
+ 				}
++				if (!validPacket) {
++					LOG_ERROR(L"Invalid WASAPI packet on %ls: %u frames, capacity %u", m_Tag.c_str(), nNumFramesToRead, bufferFrameCount);
++					hr = E_UNEXPECTED;
++					break;
++				}
++
+ #pragma warning(disable: 26110)
+ 				const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
+-#pragma prefast(suppress: __WARNING_INCORRECT_ANNOTATION, "IAudioCaptureClient::GetBuffer SAL annotation implies a 1-byte buffer")
+-				if (m_RecordedBytes.size() == 0)
+-					m_RecordedBytes.reserve(size);
+-				m_RecordedBytes.insert(m_RecordedBytes.end(), &bufferData[0], &bufferData[size]);
+-				//This should reduce glitching if there is discontinuity in the audio stream.
+-				if (isDiscontinuity) {
+-					UINT64 frameDiff = nDevicePosition - nLastDevicePosition;
+-					if (frameDiff != nNumFramesToRead) {
+-						m_RecordedBytes.insert(m_RecordedBytes.begin(), (size_t)(frameDiff * nBlockAlign), 0);
+-						LOG_DEBUG(L"Discontinuity detected, padded audio bytes with %d bytes of silence on %ls", frameDiff, m_Tag.c_str());
++				const bool validPosition = (dwFlags & AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR) == 0;
++				if (validPosition && hasPreviousPosition && (dwFlags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY)
++					&& nDevicePosition > lastPacketStart) {
++					const UINT64 distance = nDevicePosition - lastPacketStart;
++					if (distance > lastPacketFrames) {
++						// Pad a bounded gap before this packet, after any bytes already queued.
++						const size_t gap = static_cast<size_t>(min(distance - lastPacketFrames, static_cast<UINT64>(bufferFrameCount)));
++						m_RecordedBytes.insert(m_RecordedBytes.end(), gap * nBlockAlign, 0);
+ 					}
+ 				}
++				m_RecordedBytes.insert(m_RecordedBytes.end(), bufferData.data(), bufferData.data() + size);
+ 				nFrames += nNumFramesToRead;
+-				bFirstPacket = false;
+-				nLastDevicePosition = nDevicePosition;
++				hasPreviousPosition = validPosition;
++				lastPacketStart = nDevicePosition;
++				lastPacketFrames = nNumFramesToRead;
+ 			}
+ 
+ 			if (FAILED(hr)) {
+@@ -458,17 +463,17 @@ HRESULT WASAPICapture::StartCaptureLoop(
+ }
+ std::vector<BYTE> WASAPICapture::PeakRecordedBytes()
+ {
++	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
+ 	return m_RecordedBytes;
+ }
+ 
+ std::vector<BYTE> WASAPICapture::GetRecordedBytes(UINT64 duration100Nanos)
+ {
+-	int frameCount = int(ceil(m_InputFormat.sampleRate * HundredNanosToSeconds(duration100Nanos)));
++	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
++	const size_t frameCount = static_cast<size_t>(ceil(m_InputFormat.sampleRate * HundredNanosToSeconds(duration100Nanos)));
+ 	std::vector<BYTE> newvector;
+-	size_t byteCount;
+ 	{
+-		const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
+-		byteCount = min((frameCount * m_InputFormat.FrameBytes()), m_RecordedBytes.size());
++		const size_t byteCount = min(frameCount * m_InputFormat.FrameBytes(), m_RecordedBytes.size());
+ 		newvector = std::vector<BYTE>(m_RecordedBytes.begin(), m_RecordedBytes.begin() + byteCount);
+ 		m_RecordedBytes.erase(m_RecordedBytes.begin(), m_RecordedBytes.begin() + byteCount);
+ 		LOG_TRACE(L"Got %d bytes from WASAPICapture %ls. %d bytes remaining", newvector.size(), m_Tag.c_str(), m_RecordedBytes.size());
+@@ -484,8 +489,8 @@ std::vector<BYTE> WASAPICapture::GetRecordedBytes(UINT64 duration100Nanos)
+ 				LOG_ERROR(L"Resampling of audio failed: hr = 0x%08x", hr);
+ 			}
+ 			newvector.clear();
+-			newvector.insert(newvector.end(), &sampleData.data[0], &sampleData.data[sampleData.bytes]);
+-			sampleData.Release();
++			if (SUCCEEDED(hr) && sampleData.data && sampleData.bytes > 0)
++				newvector.assign(sampleData.data, sampleData.data + sampleData.bytes);
+ 		}
+ 	}
+ 	if (m_OverflowBytes.size() > 0) {
+@@ -498,16 +503,29 @@ std::vector<BYTE> WASAPICapture::GetRecordedBytes(UINT64 duration100Nanos)
+ 
+ HRESULT WASAPICapture::StartCapture()
+ {
+-	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
++	return StartCapture(false);
++}
++
++HRESULT WASAPICapture::StartCapture(bool reconnect)
++{
++	const std::lock_guard<std::mutex> lifecycle(m_TaskWrapperImpl->m_CaptureLifecycle);
++	ResetEvent(m_CaptureReconnectEvent);
++	if (reconnect && !m_TaskWrapperImpl->m_CaptureRequested)
++		return S_FALSE;
++	m_TaskWrapperImpl->m_CaptureRequested = true;
+ 	if (m_IsCapturing.load()) {
+ 		return S_FALSE;
+ 	}
+-	ResetEvent(m_CaptureReconnectEvent);
+ 	if (m_IsOffline.load()) {
+ 		return E_ABORT;
+ 	}
++	if (m_TaskWrapperImpl->m_CaptureThread.joinable()) {
++		SetEvent(m_CaptureStopEvent);
++		m_TaskWrapperImpl->m_CaptureThread.join();
++	}
+ 	if (!m_AudioClient) {
+-		HRESULT hr = Initialize(m_DeviceId, m_Flow);
++		const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
++		HRESULT hr = Initialize(GetDeviceId(), GetFlow());
+ 		if (FAILED(hr)) {
+ 			if (hr == E_NOTFOUND) {
+ 				SetOffline(true);
+@@ -515,10 +533,7 @@ HRESULT WASAPICapture::StartCapture()
+ 			return hr;
+ 		}
+ 		m_RecordedBytes.clear();
+-	}
+-	if (m_TaskWrapperImpl->m_CaptureThread.joinable()) {
+-		SetEvent(m_CaptureStopEvent);
+-		m_TaskWrapperImpl->m_CaptureThread.join();
++		m_OverflowBytes.clear();
+ 	}
+ 
+ 	ResetEvent(m_CaptureRestartEvent);
+@@ -527,14 +542,14 @@ HRESULT WASAPICapture::StartCapture()
+ 	m_TaskWrapperImpl->m_CaptureThread = std::thread([&]() {
+ 		LOG_TRACE("WASAPICapture thread started");
+ 		HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
++		const bool comInitialized = SUCCEEDED(hr);
+ 		_set_se_translator(ExceptionTranslator);
+ 		// register with MMCSS
+ 		DWORD nTaskIndex = 0;
+ 		HANDLE hTask = AvSetMmThreadCharacteristics(L"Audio", &nTaskIndex);
+ 		if (NULL == hTask) {
+ 			DWORD dwErr = GetLastError();
+-			LOG_ERROR(L"AvSetMmThreadCharacteristics failed on %ls: last error = %u", m_Tag.c_str(), dwErr);
+-			return HRESULT_FROM_WIN32(dwErr);
++			LOG_WARN(L"AvSetMmThreadCharacteristics failed on %ls: last error = %u; capture will use normal priority", m_Tag.c_str(), dwErr);
+ 		}
+ 		AvRevertMmThreadCharacteristicsOnExit unregisterMmcss(hTask);
+ 		try {
+@@ -553,9 +568,10 @@ HRESULT WASAPICapture::StartCapture()
+ 			hr = E_UNEXPECTED;
+ 			LOG_ERROR(L"Exception in WASAPICapture");
+ 		}
+-		m_IsCapturing.store(false);
+-		CoUninitialize();
+ 		m_AudioClient.Release();
++		m_IsCapturing.store(false);
++		if (comInitialized)
++			CoUninitialize();
+ 		bool isStop = WaitForSingleObjectEx(m_CaptureStopEvent, 0, FALSE) == WAIT_OBJECT_0;
+ 		bool isRestart = WaitForSingleObjectEx(m_CaptureRestartEvent, 0, FALSE) == WAIT_OBJECT_0;
+ 
+@@ -566,25 +582,21 @@ HRESULT WASAPICapture::StartCapture()
+ 		LOG_TRACE("WASAPICapture thread exited");
+ 		return hr;
+ 	});
+-	HANDLE events[2] = { m_CaptureStartedEvent ,m_CaptureStopEvent };
+-	DWORD dwWaitResult = WaitForMultipleObjects(ARRAYSIZE(events), events, false, INFINITE);
+-	if (dwWaitResult == WAIT_OBJECT_0) {
+-		m_IsCapturing.store(true);
+-		ResetEvent(m_CaptureReconnectEvent);
+-	}
+-	else if (dwWaitResult == WAIT_OBJECT_0 + 1) {
+-		LOG_ERROR(L"Received stop event when starting capture");
+-		return E_FAIL;
+-	}
+-	else if (dwWaitResult == WAIT_TIMEOUT) {
+-		LOG_ERROR(L"Timed out when starting capture");
+-		return E_FAIL;
+-	}
+-	return S_OK;
++	HANDLE events[] = { m_CaptureStopEvent, m_CaptureStartedEvent };
++	DWORD dwWaitResult = WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, INFINITE);
++	if (dwWaitResult == WAIT_OBJECT_0 + 1 && m_IsCapturing.load())
++		return S_OK;
++	if (dwWaitResult == WAIT_FAILED)
++		return HRESULT_FROM_WIN32(GetLastError());
++
++	LOG_ERROR(L"Capture stopped during startup on %ls", m_Tag.c_str());
++	return E_FAIL;
+ }
+ 
+ HRESULT WASAPICapture::StopCapture()
+ {
++	const std::lock_guard<std::mutex> lifecycle(m_TaskWrapperImpl->m_CaptureLifecycle);
++	m_TaskWrapperImpl->m_CaptureRequested = false;
+ 	SetEvent(m_CaptureStopEvent);
+ 	try
+ 	{
+@@ -624,11 +636,9 @@ bool WASAPICapture::StartListeners() {
+ 	if (!m_IsRegisteredForEndpointNotifications)
+ 	{
+ 		// Create the device enumerator
+-		IMMDeviceEnumerator *pEnumerator;
+-		HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), (void **)&pEnumerator);
+-		if (SUCCEEDED(hr)) {
+-			// Register for device change notifications
+-			hr = pEnumerator->RegisterEndpointNotificationCallback(m_TaskWrapperImpl->m_Notify);
++		CComPtr<IMMDeviceEnumerator> pEnumerator;
++		HRESULT hr = pEnumerator.CoCreateInstance(__uuidof(MMDeviceEnumerator));
++		if (SUCCEEDED(hr) && SUCCEEDED(pEnumerator->RegisterEndpointNotificationCallback(m_TaskWrapperImpl->m_Notify))) {
+ 			m_pEnumerator = pEnumerator;
+ 			m_IsRegisteredForEndpointNotifications = true;
+ 			return true;
+@@ -650,18 +660,35 @@ bool WASAPICapture::StopListeners() {
+ 
+ void WASAPICapture::ReturnAudioBytesToBuffer(std::vector<BYTE> bytes)
+ {
++	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
+ 	m_OverflowBytes.swap(bytes);
+ 	LOG_TRACE(L"Returned %d bytes to buffer in WASAPICapture %ls", m_OverflowBytes.size(), m_Tag.c_str());
+ }
+ 
++EDataFlow WASAPICapture::GetFlow() {
++	std::lock_guard<std::mutex> lock(m_DeviceIdentityMutex);
++	return m_Flow;
++}
++
++std::wstring WASAPICapture::GetDeviceId() {
++	std::lock_guard<std::mutex> lock(m_DeviceIdentityMutex);
++	return m_DeviceId;
++}
++
++std::wstring WASAPICapture::GetDeviceName() {
++	std::lock_guard<std::mutex> lock(m_DeviceIdentityMutex);
++	return m_DeviceName;
++}
++
+ void WASAPICapture::SetDefaultDevice(EDataFlow flow, ERole role, LPCWSTR id)
+ {
++	std::lock_guard<std::mutex> lock(m_DeviceIdentityMutex);
+ 	if (!m_IsDefaultDevice)
+ 		return;
+ 
+ 	const EDataFlow expectedFlow = m_Flow;
+-	const ERole expectedRole = (expectedFlow == eCapture) ? eCommunications : eConsole;
+-	if (flow != expectedFlow || role != expectedRole)
++	// Match the endpoint role used by GetDefaultAudioDevice.
++	if (flow != expectedFlow || role != eConsole)
+ 		return;
+ 
+ 	if (id) {
+@@ -677,12 +704,20 @@ void WASAPICapture::SetDefaultDevice(EDataFlow flow, ERole role, LPCWSTR id)
+ 	SetOffline(false);
+ 	LOG_INFO("WASAPI: Default %s device changed", m_Tag.c_str());
+ 	SetEvent(m_CaptureRestartEvent);
++	// The capture worker may already have exited after losing the old device.
++	SetEvent(m_CaptureReconnectEvent);
+ }
+ 
+ void WASAPICapture::SetOffline(bool isOffline) {
+ 	m_IsOffline.store(isOffline);
+ }
+ 
++void WASAPICapture::SetEndpointActive(bool active) {
++	SetOffline(!active);
++	if (active)
++		SetEvent(m_CaptureReconnectEvent);
++}
++
+ bool WASAPICapture::IsCapturing() {
+ 	return m_IsCapturing.load();
+ }
+@@ -691,9 +726,12 @@ void WASAPICapture::ClearRecordedBytes()
+ {
+ 	const std::lock_guard<std::mutex> lock(m_TaskWrapperImpl->m_Mutex);
+ 	m_RecordedBytes.clear();
++	m_OverflowBytes.clear();
+ }
+ 
+ HRESULT WASAPICapture::ReconnectThreadLoop() {
++	RETURN_ON_BAD_HR(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
++	CoUninitializeOnExit comCleanup;
+ 	const HANDLE events[] = {
+ 		m_ReconnectThreadStopEvent,
+ 		m_CaptureReconnectEvent,
+@@ -711,7 +749,7 @@ HRESULT WASAPICapture::ReconnectThreadLoop() {
+ 			}
+ 			case WAIT_OBJECT_0 + 1: {
+ 				m_RetryWait.Wait();
+-				StartCapture();
++				StartCapture(true);
+ 				break;
+ 			}
+ 		}
+diff --git a/ScreenRecorderLibNative/WASAPICapture.h b/ScreenRecorderLibNative/WASAPICapture.h
+index 62ca2b3..84c63b4 100644
+--- a/ScreenRecorderLibNative/WASAPICapture.h
++++ b/ScreenRecorderLibNative/WASAPICapture.h
+@@ -8,6 +8,7 @@
+ #include <avrt.h>
+ #include <mmdeviceapi.h>
+ #include <thread>
++#include <mutex>
+ #include <stdio.h>
+ #include <audioclient.h>
+ #include <vector>
+@@ -33,10 +34,11 @@ public:
+ 	void ReturnAudioBytesToBuffer(std::vector<BYTE> bytes);
+ 	void SetDefaultDevice(EDataFlow flow, ERole role, LPCWSTR id);
+ 	void SetOffline(bool isOffline);
+-	inline EDataFlow GetFlow() { return m_Flow; }
++	void SetEndpointActive(bool active);
++	EDataFlow GetFlow();
+ 	inline std::wstring GetTag() { return m_Tag; }
+-	inline std::wstring GetDeviceName() { return m_DeviceName; }
+-	inline std::wstring GetDeviceId() { return m_DeviceId; }
++	std::wstring GetDeviceName();
++	std::wstring GetDeviceId();
+ 
+ private:
+ 	const long AUDIO_CLIENT_BUFFER_100_NS = 200 * 10000;
+@@ -70,6 +72,7 @@ private:
+ 
+ 	struct TaskWrapper;
+ 	std::unique_ptr<TaskWrapper> m_TaskWrapperImpl;
++	std::mutex m_DeviceIdentityMutex;
+ 	std::wstring m_DefaultDeviceId;
+ 	std::wstring m_DeviceId;
+ 	std::wstring m_DeviceName;
+@@ -90,6 +93,7 @@ private:
+ 	HANDLE m_ReconnectThreadStopEvent = nullptr;
+ 
+ 	HRESULT ReconnectThreadLoop();
++	HRESULT StartCapture(bool reconnect);
+ 
+ 	CComPtr<IMMDeviceEnumerator> m_pEnumerator;
+ 	CComPtr<IAudioClient> m_AudioClient;
+diff --git a/ScreenRecorderLibNative/WASAPINotify.cpp b/ScreenRecorderLibNative/WASAPINotify.cpp
+index 1e3b80d..53ae7ea 100644
+--- a/ScreenRecorderLibNative/WASAPINotify.cpp
++++ b/ScreenRecorderLibNative/WASAPINotify.cpp
+@@ -69,7 +69,7 @@ HRESULT STDMETHODCALLTYPE WASAPINotify::OnDefaultDeviceChanged(EDataFlow flow, E
+ 	if (flow == m_CaptureClient->GetFlow()) {
+ 		m_CaptureClient->SetDefaultDevice(flow, role, pwstrDeviceId);
+ 		std::wstring deviceName;
+-		HRESULT hr = GetAudioDeviceFriendlyName(pwstrDeviceId, &deviceName);
++		HRESULT hr = pwstrDeviceId ? GetAudioDeviceFriendlyName(pwstrDeviceId, &deviceName) : E_INVALIDARG;
+ 		if (FAILED(hr)) {
+ 			deviceName = L"Unknown Device";
+ 		}
+@@ -80,82 +80,24 @@ HRESULT STDMETHODCALLTYPE WASAPINotify::OnDefaultDeviceChanged(EDataFlow flow, E
+ 	return S_OK;
+ }
+ 
+-HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceAdded(LPCWSTR pwstrDeviceId)
++HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceAdded(LPCWSTR deviceId)
+ {
+-	std::wstring deviceName = L"?????";
+-	EDataFlow flow;
+-	IMMDevice *pMMDevice;
+-	GetAudioDevice(pwstrDeviceId, &pMMDevice);
+-	GetAudioDeviceFriendlyName(pMMDevice, &deviceName);
+-	GetAudioDeviceFlow(pMMDevice, &flow);
+-	if (flow == m_CaptureClient->GetFlow()) {
+-		m_CaptureClient->SetOffline(false);
+-		m_CaptureClient->StartCapture();
+-		LOG_DEBUG(L"Added audio device %s", deviceName);
+-	}
++	if (deviceId && m_CaptureClient->GetDeviceId() == deviceId)
++		m_CaptureClient->SetEndpointActive(true);
+ 	return S_OK;
+-};
++}
+ 
+-HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceRemoved(LPCWSTR pwstrDeviceId)
++HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceRemoved(LPCWSTR deviceId)
+ {
+-	std::wstring deviceName = L"?????";
+-	EDataFlow flow;
+-	IMMDevice *pMMDevice;
+-	GetAudioDevice(pwstrDeviceId, &pMMDevice);
+-	GetAudioDeviceFriendlyName(pMMDevice, &deviceName);
+-	GetAudioDeviceFlow(pMMDevice, &flow);
+-	if (flow == m_CaptureClient->GetFlow()) {
+-		if (pwstrDeviceId == m_CaptureClient->GetDeviceId()) {
+-			m_CaptureClient->SetOffline(true);
+-		}
+-
+-		LOG_DEBUG(L"Removed audio device %s", deviceName);
+-	}
++	if (deviceId && m_CaptureClient->GetDeviceId() == deviceId)
++		m_CaptureClient->SetEndpointActive(false);
+ 	return S_OK;
+ }
+ 
+-HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceStateChanged(LPCWSTR pwstrDeviceId, DWORD dwNewState)
++HRESULT STDMETHODCALLTYPE WASAPINotify::OnDeviceStateChanged(LPCWSTR deviceId, DWORD newState)
+ {
+-	std::wstring state = L"?????";
+-	std::wstring deviceName = L"?????";
+-	EDataFlow flow;
+-	IMMDevice *pMMDevice;
+-	GetAudioDevice(pwstrDeviceId, &pMMDevice);
+-	GetAudioDeviceFriendlyName(pMMDevice, &deviceName);
+-	GetAudioDeviceFlow(pMMDevice, &flow);
+-	if (flow == m_CaptureClient->GetFlow()) {
+-		switch (dwNewState)
+-		{
+-			case DEVICE_STATE_ACTIVE:
+-				state = L"ACTIVE";
+-				if (pwstrDeviceId == m_CaptureClient->GetDeviceId()) {
+-					m_CaptureClient->SetOffline(false);
+-					m_CaptureClient->StartCapture();
+-				}
+-				break;
+-			case DEVICE_STATE_DISABLED:
+-				state = L"DISABLED";
+-				if (pwstrDeviceId == m_CaptureClient->GetDeviceId()) {
+-					m_CaptureClient->SetOffline(true);
+-				}
+-				break;
+-			case DEVICE_STATE_NOTPRESENT:
+-				state = L"NOTPRESENT";
+-				if (pwstrDeviceId == m_CaptureClient->GetDeviceId()) {
+-					m_CaptureClient->SetOffline(true);
+-				}
+-				break;
+-			case DEVICE_STATE_UNPLUGGED:
+-				state = L"UNPLUGGED";
+-				if (pwstrDeviceId == m_CaptureClient->GetDeviceId()) {
+-					m_CaptureClient->SetOffline(true);
+-				}
+-				break;
+-		}
+-
+-		LOG_DEBUG("New device state for audio device %s is DEVICE_STATE_%s (0x%8.8x)\n",
+-			   deviceName.c_str(), state.c_str(), dwNewState);
+-	}
++	if (deviceId && m_CaptureClient->GetDeviceId() == deviceId)
++		m_CaptureClient->SetEndpointActive(newState == DEVICE_STATE_ACTIVE);
+ 	return S_OK;
+ }
+ 
+diff --git a/ScreenRecorderLibNative/cleanup.h b/ScreenRecorderLibNative/cleanup.h
+index 9ec2ab8..f826c79 100644
+--- a/ScreenRecorderLibNative/cleanup.h
++++ b/ScreenRecorderLibNative/cleanup.h
+@@ -78,7 +78,7 @@ class AvRevertMmThreadCharacteristicsOnExit {
+ public:
+ 	AvRevertMmThreadCharacteristicsOnExit(HANDLE hTask) : m_hTask(hTask) {}
+ 	~AvRevertMmThreadCharacteristicsOnExit() {
+-		if (!AvRevertMmThreadCharacteristics(m_hTask)) {
++		if (m_hTask && !AvRevertMmThreadCharacteristics(m_hTask)) {
+ 			LOG_ERROR(L"AvRevertMmThreadCharacteristics failed: last error is %d", GetLastError());
+ 		}
+ 	}

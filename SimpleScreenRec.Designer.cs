@@ -129,13 +129,12 @@ namespace SimpleScreenRecorder
             //
             // hideonrecordChkBox
             //
-            this.hideonrecordChkBox.AutoSize = true;
             this.hideonrecordChkBox.Font = new System.Drawing.Font("Consolas", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.hideonrecordChkBox.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(245)))));
             this.hideonrecordChkBox.Location = new System.Drawing.Point(130, 438);
             this.hideonrecordChkBox.Margin = new System.Windows.Forms.Padding(4);
             this.hideonrecordChkBox.Name = "hideonrecordChkBox";
-            this.hideonrecordChkBox.Size = new System.Drawing.Size(110, 17);
+            this.hideonrecordChkBox.Size = new System.Drawing.Size(124, 18);
             this.hideonrecordChkBox.TabIndex = 5;
             this.hideonrecordChkBox.Text = "Hide on record";
             this.toolTip.SetToolTip(this.hideonrecordChkBox, "Hide to tray on start");
@@ -143,13 +142,12 @@ namespace SimpleScreenRecorder
             //
             // countdownChkBox
             //
-            this.countdownChkBox.AutoSize = true;
             this.countdownChkBox.Font = new System.Drawing.Font("Consolas", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.countdownChkBox.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(245)))));
             this.countdownChkBox.Location = new System.Drawing.Point(22, 438);
             this.countdownChkBox.Margin = new System.Windows.Forms.Padding(4);
             this.countdownChkBox.Name = "countdownChkBox";
-            this.countdownChkBox.Size = new System.Drawing.Size(80, 17);
+            this.countdownChkBox.Size = new System.Drawing.Size(89, 18);
             this.countdownChkBox.TabIndex = 4;
             this.countdownChkBox.Text = "Countdown";
             this.toolTip.SetToolTip(this.countdownChkBox, "3-second delay");
@@ -172,7 +170,7 @@ namespace SimpleScreenRecorder
             this.appverLbl.Name = "appverLbl";
             this.appverLbl.Size = new System.Drawing.Size(489, 16);
             this.appverLbl.TabIndex = 19;
-            this.appverLbl.Text = "by NaeTech  |  v1.1.0.6";
+            this.appverLbl.Text = "by NaeTech  |  v1.1.0.7";
             this.appverLbl.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
             this.appverLbl.MouseDown += new System.Windows.Forms.MouseEventHandler(this.Handle_Window_Drag);
             //
@@ -397,14 +395,13 @@ namespace SimpleScreenRecorder
             // cbrCheck
             //
             this.cbrCheck.AccessibleName = "Constant bitrate";
-            this.cbrCheck.AutoSize = true;
             this.cbrCheck.Font = new System.Drawing.Font("Consolas", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
             this.cbrCheck.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(245)))));
             this.cbrCheck.Location = new System.Drawing.Point(284, 54);
             this.cbrCheck.Margin = new System.Windows.Forms.Padding(4);
             this.cbrCheck.Name = "cbrCheck";
             this.cbrCheck.RightToLeft = System.Windows.Forms.RightToLeft.No;
-            this.cbrCheck.Size = new System.Drawing.Size(47, 18);
+            this.cbrCheck.Size = new System.Drawing.Size(51, 20);
             this.cbrCheck.TabIndex = 5;
             this.cbrCheck.Text = "CBR";
             this.cbrCheck.UseVisualStyleBackColor = true;
@@ -449,7 +446,6 @@ namespace SimpleScreenRecorder
             // vbrCheck
             //
             this.vbrCheck.AccessibleName = "Variable bitrate";
-            this.vbrCheck.AutoSize = true;
             this.vbrCheck.Checked = true;
             this.vbrCheck.CheckState = System.Windows.Forms.CheckState.Checked;
             this.vbrCheck.Font = new System.Drawing.Font("Consolas", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
@@ -458,7 +454,7 @@ namespace SimpleScreenRecorder
             this.vbrCheck.Margin = new System.Windows.Forms.Padding(4);
             this.vbrCheck.Name = "vbrCheck";
             this.vbrCheck.RightToLeft = System.Windows.Forms.RightToLeft.No;
-            this.vbrCheck.Size = new System.Drawing.Size(47, 18);
+            this.vbrCheck.Size = new System.Drawing.Size(51, 20);
             this.vbrCheck.TabIndex = 4;
             this.vbrCheck.Text = "VBR";
             this.vbrCheck.UseVisualStyleBackColor = true;
@@ -594,7 +590,7 @@ namespace SimpleScreenRecorder
             this.comboBoxEncoder.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(31)))), ((int)(((byte)(31)))), ((int)(((byte)(31)))));
             this.comboBoxEncoder.DrawMode = System.Windows.Forms.DrawMode.OwnerDrawFixed;
             this.comboBoxEncoder.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
-            this.comboBoxEncoder.DropDownWidth = 360;
+            this.comboBoxEncoder.LogicalDropDownWidth = 360;
             this.comboBoxEncoder.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.comboBoxEncoder.Font = new System.Drawing.Font("Consolas", 8.5F);
             this.comboBoxEncoder.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(245)))));
@@ -837,7 +833,6 @@ namespace SimpleScreenRecorder
             //
             // cbRecordSystemAudio
             //
-            this.cbRecordSystemAudio.AutoSize = true;
             this.cbRecordSystemAudio.Checked = true;
             this.cbRecordSystemAudio.CheckState = System.Windows.Forms.CheckState.Checked;
             this.cbRecordSystemAudio.Font = new System.Drawing.Font("Consolas", 9F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
@@ -846,7 +841,7 @@ namespace SimpleScreenRecorder
             this.cbRecordSystemAudio.Margin = new System.Windows.Forms.Padding(4);
             this.cbRecordSystemAudio.Name = "cbRecordSystemAudio";
             this.cbRecordSystemAudio.RightToLeft = System.Windows.Forms.RightToLeft.No;
-            this.cbRecordSystemAudio.Size = new System.Drawing.Size(117, 18);
+            this.cbRecordSystemAudio.Size = new System.Drawing.Size(132, 20);
             this.cbRecordSystemAudio.TabIndex = 1;
             this.cbRecordSystemAudio.Text = "Windows Audio";
             this.cbRecordSystemAudio.UseVisualStyleBackColor = true;

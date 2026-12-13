@@ -102,7 +102,8 @@ namespace SimpleScreenRecorder
                 (comboBoxMonitor.SelectedItem as CaptureDevice)?.Id ?? string.Empty;
             Properties.Settings.Default.CodecSelection = Convert.ToString(comboBoxCodec.SelectedItem);
             Properties.Settings.Default.EncoderSelection = SelectedEncoder?.Id ?? string.Empty;
-            Properties.Settings.Default.FragmentedMp4 = UseFragmentedMp4;
+            Properties.Settings.Default.RecordingFormat = SelectedFormat.Id;
+            Properties.Settings.Default.FragmentedMp4 = SelectedFormat.Fragmented;
             Properties.Settings.Default.OutputResolution = SelectedOutputHeight;
             Properties.Settings.Default.UseLightTheme = _useLightTheme;
             Properties.Settings.Default.VBREnabled = vbrCheck.Checked;

@@ -34,6 +34,7 @@ namespace SimpleScreenRecorder
             Bounds = ClampToVirtualScreen(bounds);
             SelectedBounds = Bounds;
             UpdateSizeLabel();
+            new WindowCorners(this);
         }
 
         #endregion
@@ -92,6 +93,13 @@ namespace SimpleScreenRecorder
         #endregion
 
         #region Bounds Helpers
+
+        protected override bool OnGetDpiScaledSize(int deviceDpiOld, int deviceDpiNew, ref Size desiredSize)
+        {
+            // The window itself represents a rectangle in physical capture pixels.
+            desiredSize = Size;
+            return true;
+        }
 
         private static Rectangle ClampToVirtualScreen(Rectangle rect)
         {

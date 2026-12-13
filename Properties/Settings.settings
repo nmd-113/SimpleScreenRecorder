@@ -29,6 +29,9 @@
     <Setting Name="FragmentedMp4" Type="System.Boolean" Scope="User">
       <Value Profile="(Default)">False</Value>
     </Setting>
+    <Setting Name="RecordingFormat" Type="System.String" Scope="User">
+      <Value Profile="(Default)" />
+    </Setting>
     <Setting Name="OutputResolution" Type="System.Int32" Scope="User">
       <Value Profile="(Default)">0</Value>
     </Setting>

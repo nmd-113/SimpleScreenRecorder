@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -172,6 +173,11 @@ namespace SimpleScreenRecorder
 
     public class FluentChoiceBox : ComboBox
     {
+        private int _logicalItemHeight;
+
+        [DefaultValue(0)]
+        public int LogicalDropDownWidth { get; set; }
+
         public FluentChoiceBox()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
@@ -182,6 +188,46 @@ namespace SimpleScreenRecorder
         {
             // The native control still handles focus, keyboard navigation, the popup, and accessibility.
             DrawField(e.Graphics);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (!DesignMode && DrawMode == DrawMode.OwnerDrawFixed)
+            {
+                if (_logicalItemHeight == 0)
+                    _logicalItemHeight = ItemHeight;
+                UpdateDpiMetrics(DeviceDpi);
+            }
+        }
+
+        protected override void RescaleConstantsForDpi(int deviceDpiOld, int deviceDpiNew)
+        {
+            base.RescaleConstantsForDpi(deviceDpiOld, deviceDpiNew);
+            if (_logicalItemHeight > 0 && DrawMode == DrawMode.OwnerDrawFixed)
+                UpdateDpiMetrics(deviceDpiNew);
+        }
+
+        private void UpdateDpiMetrics(int dpi)
+        {
+            // The native owner-drawn row height is a device-pixel value.
+            ItemHeight = (_logicalItemHeight * dpi + 48) / 96;
+            Height = PreferredHeight;
+            Invalidate();
+        }
+
+        protected override void OnDropDown(EventArgs e)
+        {
+            base.OnDropDown(e);
+            int width = Math.Max(Width, FluentPaint.Scale(this, LogicalDropDownWidth));
+            int chrome = FluentPaint.Scale(this, 36); // Item insets and scrollbar.
+            foreach (object item in Items)
+            {
+                int textWidth = TextRenderer.MeasureText(GetItemText(item), Font, Size.Empty,
+                    TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width;
+                width = Math.Max(width, textWidth + chrome);
+            }
+            DropDownWidth = Math.Min(width, Screen.FromControl(this).WorkingArea.Width);
         }
 
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
