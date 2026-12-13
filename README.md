@@ -237,3 +237,5 @@ licensed under [MIT](Resources/ScreenRecorderLib-LICENSE.txt). The embedded JetB
 Mono font uses the [SIL Open Font License](Resources/JetBrainsMono-OFL.txt).
 See the licenses for the bundled [FFmpeg format tool](Resources/FFmpeg-LGPL.txt)
 and [LAME MP3 encoder](Resources/LAME-LICENSE.txt).
+
+[![Download SimpleScreenRecorder](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/ssr-simple-screen-recorder/files/latest/download)
